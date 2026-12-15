@@ -1,0 +1,22 @@
+#!/bin/zsh
+# Builds build/minitoo-hello as one universal binary (Apple silicon + Intel) you can copy to any Mac.
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p build
+for arch in arm64 x86_64; do
+  swiftc -O -target "$arch-apple-macos13" \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Support/Info.plist \
+    -o "build/minitoo-hello-$arch" Sources/*.swift
+done
+lipo -create -output build/minitoo-hello build/minitoo-hello-arm64 build/minitoo-hello-x86_64
+rm build/minitoo-hello-arm64 build/minitoo-hello-x86_64
+
+# macOS asks Bluetooth permission per app, so the program also ships as an app bundle:
+# double-click it, or run it with `open` (see README). Ad-hoc signed so the Info.plist is bound to it.
+app="build/MiniToo Hello.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+cp Support/Info.plist "$app/Contents/Info.plist"
+cp build/minitoo-hello "$app/Contents/MacOS/minitoo-hello"
+codesign --force --sign - "$app"
+echo "Built build/minitoo-hello and $app ($(lipo -archs build/minitoo-hello))"

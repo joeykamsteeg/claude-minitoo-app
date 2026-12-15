@@ -1,0 +1,210 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+// Run with ./test.sh. Known byte sequences come from captures in the two reference repos.
+var failures = 0
+func check(_ condition: Bool, _ name: String) {
+    print("\(condition ? "PASS" : "FAIL")  \(name)")
+    if !condition { failures += 1 }
+}
+func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined(separator: " ") }
+
+// Packets for a payload of 11937 bytes, as captured from the Android app.
+// PROTOCOL.md prints the start packet with checksum "ae 01", but that does not match the formula the
+// working reference code uses (and the device's own frames below); the sum of 08..00 is 0x0162.
+let captured = Data(repeating: 0xAB, count: 11937)
+let packets = MiniTooProtocol.packets(for: captured)
+check(hex(packets[0]) == "01 08 00 8b 00 a1 2e 00 00 62 01 02", "start packet matches Android capture layout")
+check(hex(packets[1].prefix(11)) == "01 0a 01 8b 01 a1 2e 00 00 00 00", "first chunk header matches Android capture")
+check(packets[1].count == 270, "full chunk is 270 bytes (256 bytes of payload)")
+check(packets.count == 1 + 47, "11937 bytes split into 47 chunks")
+check(packets.last!.count == 11937 % 256 + 14, "only the last chunk is shorter")
+
+// The device's own request and ACK frames follow the same framing and checksum.
+check(MiniTooProtocol.frame(command: 0x04, body: Data([0x8B, 0x55, 0x00, 0x01])) == MiniTooProtocol.requestFrame, "framing reproduces the device's request frame")
+check(MiniTooProtocol.frame(command: 0x04, body: Data([0xBD, 0x55, 0x13, 0x01, 0x05, 0x00])) == MiniTooProtocol.ackFrame, "framing reproduces the device's ACK frame")
+check(hex(MiniTooProtocol.frame(command: 0x8B, body: Data([0x01, 0x02]))) == "01 05 00 8b 01 02 93 00 02", "frame checksum covers length, command and body")
+
+// Full-screen payload: header with cells (8 rows, 10 columns), not pixels; one JPEG per frame.
+let fakeJPEG = Data([0xFF, 0xD8, 0xAA, 0xFF, 0xD9])
+let payload = try MiniTooProtocol.fullScreenPayload(jpegFrames: [fakeJPEG])
+check(hex(payload.prefix(6)) == "23 01 03 e8 08 0a", "payload header: marker 0x23, 1 frame, 1000 ms, 8x10 cells")
+check(hex(payload.dropFirst(6).prefix(5)) == "01 00 00 00 05", "frame starts with JPEG flag and big-endian length")
+check(payload.suffix(5) == fakeJPEG, "frame ends with the JPEG bytes")
+let two = try MiniTooProtocol.fullScreenPayload(jpegFrames: [fakeJPEG, fakeJPEG], speedMs: 500)
+check(hex(two.prefix(4)) == "23 02 01 f4" && two.count == 6 + 2 * 10, "two frames at 500 ms")
+do {
+    _ = try MiniTooProtocol.fullScreenPayload(jpegFrames: [])
+    check(false, "an empty frame list is refused")
+} catch { check(true, "an empty frame list is refused") }
+
+// Rendering "Hallo World" gives a 160x128 image that fills the screen, with text on it.
+let image = try TextRenderer().render(lines: ["Hallo", "World"])
+check(image.width == 160 && image.height == 128, "rendered image is 160x128")
+func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> (r: UInt8, g: UInt8, b: UInt8) {
+    var rgba = [UInt8](repeating: 0, count: 4)
+    let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+    return (rgba[0], rgba[1], rgba[2])
+}
+let corners = [(0, 0), (159, 0), (0, 127), (159, 127)].map { pixel(image, $0.0, $0.1) }
+check(corners.allSatisfy { $0.r < 40 && $0.b > 60 }, "all four corners are the blue background (edge to edge)")
+let white = (0 ..< 160).flatMap { x in (0 ..< 128).map { (x, $0) } }
+    .filter { let p = pixel(image, $0.0, $0.1); return p.r > 200 && p.g > 200 && p.b > 200 }.count
+check(white > 500, "rendered image contains text")
+
+// The JPEG is a real 160x128 JPEG the device can decode.
+let jpeg = try TextRenderer.jpegData(of: image)
+check(jpeg.prefix(2) == Data([0xFF, 0xD8]) && jpeg.suffix(2) == Data([0xFF, 0xD9]), "JPEG has start and end markers")
+let source = CGImageSourceCreateWithData(jpeg as CFData, nil)
+let decoded = source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+check(decoded?.width == 160 && decoded?.height == 128, "JPEG decodes back to 160x128")
+// SOF0 (FF C0) marks a baseline JPEG; SOF2 (FF C2) would be progressive.
+check(jpeg.range(of: Data([0xFF, 0xC0])) != nil && jpeg.range(of: Data([0xFF, 0xC2])) == nil, "JPEG is baseline, not progressive")
+check(jpeg.count < 20_000, "JPEG is small enough for a quick transfer (\(jpeg.count) bytes)")
+
+// Claude Code hook events map to what the screen shows.
+func status(_ json: String) throws -> ClaudeStatus? {
+    try ClaudeStatus.from(hookInput: Data(json.utf8), now: Date(timeIntervalSince1970: 0))
+}
+let base = #""session_id":"abc","cwd":"/Users/me/Projects/minitoo-app""#
+let prompt = try status(#"{"hook_event_name":"UserPromptSubmit",\#(base),"prompt":"hi"}"#)
+check(prompt?.state == .working && prompt?.detail == "Thinking" && prompt?.project == "minitoo-app", "prompt → working, project from cwd")
+check(try status(#"{"hook_event_name":"PreToolUse",\#(base),"tool_name":"Bash","tool_input":{}}"#)?.detail == "Terminal", "Bash tool → Terminal")
+check(ClaudeStatus.toolLabel("mcp__claude-artifacts__publish_version") == "publish version", "MCP tool → readable tool name")
+check(ClaudeStatus.toolLabel(nil) == "Working", "missing tool name → Working")
+let permission = try status(#"{"hook_event_name":"Notification",\#(base),"message":"Claude needs your permission to use Bash"}"#)
+check(permission?.state == .waiting && permission?.detail == "Needs your OK", "permission notification → waiting")
+let idle = try status(#"{"hook_event_name":"Notification",\#(base),"message":"Claude is waiting for your input"}"#)
+check(idle?.state == .waiting && idle?.detail == "Waiting for you", "idle notification → waiting for input")
+check(try status(#"{"hook_event_name":"Stop",\#(base)}"#)?.state == .done, "stop → done")
+check(try status(#"{"hook_event_name":"SessionStart",\#(base),"source":"startup"}"#)?.state == .ready, "session start → ready")
+check(try status(#"{"hook_event_name":"SessionEnd",\#(base),"reason":"exit"}"#)?.state == .ended, "session end → ended")
+check(try status(#"{"hook_event_name":"PostToolUse",\#(base)}"#) == nil, "post-tool event leaves the screen alone")
+do {
+    _ = try status("not json")
+    check(false, "invalid hook input is reported")
+} catch { check(true, "invalid hook input is reported") }
+
+// The project is the repository's name, also from a subfolder or a git worktree.
+let repoRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let repo = repoRoot.appendingPathComponent("weather-app")
+let worktree = repo.appendingPathComponent(".claude/worktrees/upbeat-lovelace-c6c527")
+try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees/upbeat-lovelace-c6c527"), withIntermediateDirectories: true)
+try FileManager.default.createDirectory(at: worktree.appendingPathComponent("src/app"), withIntermediateDirectories: true)
+try "gitdir: \(repo.path)/.git/worktrees/upbeat-lovelace-c6c527\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+check(ClaudeStatus.projectName(forDirectory: repo.path) == "weather-app", "repository root → its name")
+try FileManager.default.createDirectory(at: repo.appendingPathComponent("assignments/backend"), withIntermediateDirectories: true)
+check(ClaudeStatus.projectName(forDirectory: repo.appendingPathComponent("assignments/backend").path) == "weather-app", "subfolder → repository name")
+check(ClaudeStatus.projectName(forDirectory: worktree.path) == "weather-app", "worktree → main repository name")
+check(ClaudeStatus.projectName(forDirectory: worktree.appendingPathComponent("src/app").path) == "weather-app", "subfolder of a worktree → main repository name")
+let submodule = repoRoot.appendingPathComponent("lib")
+try FileManager.default.createDirectory(at: submodule, withIntermediateDirectories: true)
+try "gitdir: ../.git/modules/lib\n".write(to: submodule.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+check(ClaudeStatus.projectName(forDirectory: submodule.path) == "lib", "other .git file → its own folder name")
+let plain = repoRoot.appendingPathComponent("notes")
+try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+check(ClaudeStatus.projectName(forDirectory: plain.path) == "notes", "outside git → the folder's own name")
+try? FileManager.default.removeItem(at: repoRoot)
+
+// The session name comes from the newest title in the transcript.
+let transcriptURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jsonl")
+try """
+{"type":"user","message":{"content":"hi"}}
+{"type":"custom-title","customTitle":"Old name","sessionId":"abc"}
+{"type":"assistant","message":{"content":"a summary of nothing"}}
+{"type":"custom-title","customTitle":"Status screen","sessionId":"abc"}
+{"type":"assistant","message":{"content":"done"}}
+""".write(to: transcriptURL, atomically: true, encoding: .utf8)
+let named = try status(#"{"hook_event_name":"Stop",\#(base),"transcript_path":"\#(transcriptURL.path)"}"#)
+check(named?.sessionName == "Status screen", "session name is the newest custom title in the transcript")
+try #"{"type":"summary","summary":"Fix login bug","leafUuid":"x"}"#.write(to: transcriptURL, atomically: true, encoding: .utf8)
+check(ClaudeStatus.sessionTitle(transcriptAt: transcriptURL.path) == "Fix login bug", "summary is used when there is no custom title")
+try? FileManager.default.removeItem(at: transcriptURL)
+check(ClaudeStatus.sessionTitle(transcriptAt: "/nonexistent/transcript.jsonl") == nil, "missing transcript → no session name")
+check(prompt?.sessionName == nil, "no transcript path → no session name")
+
+// Each session has its own file; the list puts the most urgent first.
+let storeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let store = SessionStore(directory: storeDirectory)
+check(store.current().isEmpty, "no session files → no sessions")
+func session(_ id: String, _ state: ClaudeStatus.State, minutesAgo: Double) -> ClaudeStatus {
+    ClaudeStatus(state: state, project: "project-\(id)", detail: "", sessionId: id,
+                 updatedAt: Date().addingTimeInterval(-minutesAgo * 60), sessionName: "Session \(id)")
+}
+try store.write(session("a", .done, minutesAgo: 1))
+try store.write(session("b", .working, minutesAgo: 5))
+try store.write(session("c", .waiting, minutesAgo: 30))
+try store.write(session("d", .working, minutesAgo: 2))
+try store.write(session("old", .waiting, minutesAgo: 9 * 60))
+check(store.current().map(\.sessionId) == ["c", "d", "b", "a"], "sessions sorted: waiting, then working (newest first), then done; stale left out")
+try store.write(session("b", .done, minutesAgo: 0))
+check(store.current().map(\.sessionId) == ["c", "d", "b", "a"], "a session's new status replaces its old one")
+try store.write(session("d", .ended, minutesAgo: 0))
+check(store.current().map(\.sessionId) == ["c", "b", "a"], "a closed session disappears")
+try store.write(session("../../etc/x", .ready, minutesAgo: 0))
+check(FileManager.default.fileExists(atPath: storeDirectory.appendingPathComponent("etcx.json").path), "session ids can't escape the directory")
+var reported = 0
+try Data("not json".utf8).write(to: storeDirectory.appendingPathComponent("broken.json"))
+check(store.current { _, _ in reported += 1 }.count == 4 && reported == 1, "unreadable session file is reported and skipped")
+try? FileManager.default.removeItem(at: storeDirectory)
+
+// Three bars: up to three sessions, more than three puts a count in the last bar.
+let sessions = (1...5).map { session("\($0)", .working, minutesAgo: Double($0)) }
+check(StatusScreen.bars(for: []) == [.session(.noSession), .empty, .empty], "no sessions → one Off bar")
+check(StatusScreen.bars(for: Array(sessions.prefix(1))) == [.session(sessions[0]), .empty, .empty], "one session → one bar, two empty")
+check(StatusScreen.bars(for: Array(sessions.prefix(3))) == sessions.prefix(3).map(StatusScreen.Bar.session), "three sessions fill the screen")
+check(StatusScreen.bars(for: sessions) == [.session(sessions[0]), .session(sessions[1]), .more(3)], "five sessions → two bars and +3 more")
+
+// Every state renders its bar in its own color, with the bars below it empty.
+var cornerColors: [(r: UInt8, g: UInt8, b: UInt8)] = []
+for state in [ClaudeStatus.State.working, .waiting, .done, .ready, .ended] {
+    var sample = session("x", state, minutesAgo: 0)
+    sample.project = "minitoo-app-with-a-very-long-project-name"
+    sample.sessionName = "A session name that is far too long to fit"
+    let screen = try StatusScreen.render([sample])
+    check(screen.width == 160 && screen.height == 128, "\(state) screen is 160x128")
+    cornerColors.append(pixel(screen, 0, 0))
+    let bottom = pixel(screen, 0, 127)
+    check(bottom.r < 40 && bottom.g < 40 && bottom.b < 40, "\(state) screen leaves the lower bars empty")
+}
+let distinct = cornerColors.indices.allSatisfy { i in
+    cornerColors.indices.allSatisfy { j in
+        i == j || abs(Int(cornerColors[i].r) - Int(cornerColors[j].r)) + abs(Int(cornerColors[i].g) - Int(cornerColors[j].g))
+            + abs(Int(cornerColors[i].b) - Int(cornerColors[j].b)) > 60
+    }
+}
+check(distinct, "each state has a clearly different bar color")
+// Your turn, Working and Done get a white icon on the right instead of the state text.
+for state in [ClaudeStatus.State.waiting, .working, .done] {
+    check(StatusScreen.icon(for: state) != nil, "\(state) has an icon (\(StatusScreen.symbolName(for: state) ?? "none"))")
+}
+func inkBox(_ image: CGImage, row: Int) -> (width: Int, height: Int) {
+    let top = row * 43, ys = (top..<top + 42), xs = (130..<160)
+    let ink = ys.flatMap { y in xs.compactMap { x -> (Int, Int)? in let p = pixel(image, x, y); return p.r > 230 && p.g > 230 && p.b > 230 ? (x, y) : nil } }
+    guard let minX = ink.map(\.0).min(), let maxX = ink.map(\.0).max(), let minY = ink.map(\.1).min(), let maxY = ink.map(\.1).max() else { return (0, 0) }
+    return (maxX - minX + 1, maxY - minY + 1)
+}
+let iconScreen = try StatusScreen.render([session("1", .waiting, minutesAgo: 0), session("2", .working, minutesAgo: 0), session("3", .done, minutesAgo: 0)])
+let iconSizes = (0..<3).map { inkBox(iconScreen, row: $0) }
+check(iconSizes.allSatisfy { max($0.width, $0.height) >= 13 && max($0.width, $0.height) <= 17 }, "all icons are about the same size: \(iconSizes)")
+check(StatusScreen.icon(for: .ready) == nil && StatusScreen.icon(for: .ended) == nil, "ready and off have no icon")
+let plainBar = try StatusScreen.render([session("i", .ready, minutesAgo: 0)])
+let iconBar = try StatusScreen.render([session("i", .done, minutesAgo: 0)])
+func whitePixels(_ image: CGImage, x: ClosedRange<Int>) -> Int {
+    x.reduce(0) { sum, px in sum + (0..<42).filter { py in let p = pixel(image, px, py); return p.r > 200 && p.g > 200 && p.b > 200 }.count }
+}
+check(whitePixels(iconBar, x: 125...152) > whitePixels(plainBar, x: 125...152), "the Done icon is drawn on the right, and Ready has no text there")
+
+let mixed = [session("1", .waiting, minutesAgo: 0), session("2", .working, minutesAgo: 0), session("3", .done, minutesAgo: 0)]
+let threeScreen = try StatusScreen.render(mixed)
+let bands = [pixel(threeScreen, 0, 20), pixel(threeScreen, 0, 63), pixel(threeScreen, 0, 107)]
+check(bands[0].r > bands[0].g + 80 && bands[2].g > bands[2].r, "three sessions draw three bars in their own colors")
+try TextRenderer.writePNG(threeScreen, to: URL(fileURLWithPath: "build/status-three.png"))
+try TextRenderer.writePNG(try StatusScreen.render(sessions), to: URL(fileURLWithPath: "build/status-more.png"))
+try TextRenderer.writePNG(try StatusScreen.render([sessions[0]]), to: URL(fileURLWithPath: "build/status-one.png"))
+
+print(failures == 0 ? "\nAll tests passed." : "\n\(failures) test(s) failed.")
+exit(failures == 0 ? 0 : 1)
