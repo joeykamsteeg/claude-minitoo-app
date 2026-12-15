@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the MiniToo shows about one Claude Code session.
-/// Claude Code hooks write it (`minitoo-hello hook`), the watcher reads it (`minitoo-hello watch`).
+/// Claude Code hooks write it (`claude-minitoo hook`), the watcher reads it (`claude-minitoo watch`).
 struct ClaudeStatus: Codable, Equatable {
     enum State: String, Codable {
         case working, waiting, done, ready, ended
@@ -155,7 +155,7 @@ struct SessionStore {
 
     static let standard = SessionStore(directory: FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("MiniToo Hello/sessions"))
+        .appendingPathComponent("claude-minitoo/sessions"))
 
     /// Sessions not heard from for this long are left off the screen: their Claude Code was probably
     /// closed without a SessionEnd (a crash, a closed laptop).

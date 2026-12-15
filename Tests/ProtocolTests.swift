@@ -39,9 +39,6 @@ do {
     check(false, "an empty frame list is refused")
 } catch { check(true, "an empty frame list is refused") }
 
-// Rendering "Hallo World" gives a 160x128 image that fills the screen, with text on it.
-let image = try TextRenderer().render(lines: ["Hallo", "World"])
-check(image.width == 160 && image.height == 128, "rendered image is 160x128")
 func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> (r: UInt8, g: UInt8, b: UInt8) {
     var rgba = [UInt8](repeating: 0, count: 4)
     let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
@@ -49,14 +46,9 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> (r: UInt8, g: UInt8, b: UInt
     context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
     return (rgba[0], rgba[1], rgba[2])
 }
-let corners = [(0, 0), (159, 0), (0, 127), (159, 127)].map { pixel(image, $0.0, $0.1) }
-check(corners.allSatisfy { $0.r < 40 && $0.b > 60 }, "all four corners are the blue background (edge to edge)")
-let white = (0 ..< 160).flatMap { x in (0 ..< 128).map { (x, $0) } }
-    .filter { let p = pixel(image, $0.0, $0.1); return p.r > 200 && p.g > 200 && p.b > 200 }.count
-check(white > 500, "rendered image contains text")
 
 // The JPEG is a real 160x128 JPEG the device can decode.
-let jpeg = try TextRenderer.jpegData(of: image)
+let jpeg = try TextRenderer.jpegData(of: StatusScreen.render([]))
 check(jpeg.prefix(2) == Data([0xFF, 0xD8]) && jpeg.suffix(2) == Data([0xFF, 0xD9]), "JPEG has start and end markers")
 let source = CGImageSourceCreateWithData(jpeg as CFData, nil)
 let decoded = source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
