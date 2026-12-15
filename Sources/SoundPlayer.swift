@@ -4,13 +4,15 @@ import CoreAudio
 /// Plays the session sounds on the MiniToo's speaker, which macOS knows as a Bluetooth audio output.
 /// Your default output stays as it is. Without the MiniToo as an output, the sound plays on the Mac.
 enum SoundPlayer {
+    /// Plays the cue at `volume` (0 to 1, on top of the output's own volume).
     /// Returns how long the sound lasts, or nil when it didn't play.
     @discardableResult
-    static func play(_ cue: SoundCue) -> TimeInterval? {
+    static func play(_ cue: SoundCue, volume: Double = 1) -> TimeInterval? {
         guard let sound = NSSound(named: cue.soundName)?.copy() as? NSSound else {
             log("Missing system sound \(cue.soundName)")
             return nil
         }
+        sound.volume = Float(min(max(volume, 0), 1))
         if let device = outputDeviceUID(nameContaining: "minitoo") {
             sound.playbackDeviceIdentifier = device
         }

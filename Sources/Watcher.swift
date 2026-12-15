@@ -22,6 +22,10 @@ final class Watcher: ObservableObject {
     @Published var soundsEnabled = UserDefaults.standard.object(forKey: "soundsEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(soundsEnabled, forKey: "soundsEnabled") }
     }
+    /// How loud the sounds play, from 0 to 1. Remembered between launches.
+    @Published var soundVolume = UserDefaults.standard.object(forKey: "soundVolume") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(soundVolume, forKey: "soundVolume") }
+    }
     /// The state of each session the last time the files were read, to notice changes for the sounds.
     private var knownStates: [String: ClaudeStatus.State] = [:]
 
@@ -84,6 +88,12 @@ final class Watcher: ObservableObject {
         pendingSince = .distantPast
     }
 
+    /// Plays the Done sound at the current volume, so you hear what the slider set. Like the other
+    /// sounds it waits for a running transfer to finish.
+    func previewSound() {
+        pendingCue = .done
+    }
+
     /// Takes one session off the screen right away.
     func remove(_ session: ClaudeStatus) {
         update("Removed session \(session.project)") { try store.remove(sessionId: session.sessionId) }
@@ -139,7 +149,7 @@ final class Watcher: ObservableObject {
         pendingCue = nil
         guard soundsEnabled else { return }
         log("Playing the \(cue.soundName) sound")
-        if let duration = SoundPlayer.play(cue) {
+        if let duration = SoundPlayer.play(cue, volume: soundVolume) {
             quietUntil = max(quietUntil, Date().addingTimeInterval(duration + pauseAfterSound))
         }
     }
