@@ -15,8 +15,9 @@ rm build/claude-minitoo-arm64 build/claude-minitoo-x86_64
 # double-click it, or run it with `open` (see README). Ad-hoc signed so the Info.plist is bound to it.
 app="build/claude-minitoo.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Support/Info.plist "$app/Contents/Info.plist"
+cp Support/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp build/claude-minitoo "$app/Contents/MacOS/claude-minitoo"
 codesign --force --sign - "$app"
 echo "Built build/claude-minitoo and $app ($(lipo -archs build/claude-minitoo))"

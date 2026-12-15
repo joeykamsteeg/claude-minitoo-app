@@ -43,6 +43,8 @@ You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --ins
 
 This builds `build/claude-minitoo.app`, a universal app for Apple silicon and Intel Macs.
 
+The app icon is drawn in code (`Tools/AppIcon/main.swift`). After changing it, run `./make-icon.sh` to save it again as `Support/AppIcon.icns`.
+
 ## Running it
 
 1. Pair the MiniToo in **System Settings → Bluetooth**. If the Divoom app is open on your phone, disconnect your phone first.
