@@ -18,6 +18,21 @@ The protocol details come from [divoom-minitoo](https://github.com/bugzmanov/div
 
 One thing to watch out for: the MiniToo also has a square 128×128 format. That one shows a border, and sending a 160×128 image in it makes the MiniToo reboot. So this app only uses JPEG.
 
+## Download
+
+Download `claude-minitoo-<version>.zip` from [Releases](https://github.com/joeykamsteeg/claude-minitoo-app/releases/latest) and unzip it. It's a universal app for Apple silicon and Intel Macs, and needs macOS 13 or later.
+
+The app isn't notarized by Apple, so the first time macOS refuses to open it ("can't be opened" or "Apple could not verify"). Either:
+
+- open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**; or
+- remove the quarantine flag in Terminal:
+
+  ```bash
+  xattr -dr com.apple.quarantine ~/Applications/claude-minitoo.app
+  ```
+
+Then follow [Running it](#running-it). Prefer to build it yourself? See [Building](#building).
+
 ## Building
 
 You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
@@ -31,7 +46,7 @@ This builds `build/claude-minitoo.app`, a universal app for Apple silicon and In
 ## Running it
 
 1. Pair the MiniToo in **System Settings → Bluetooth**. If the Divoom app is open on your phone, disconnect your phone first.
-2. Copy the app to your Applications folder and open it: `cp -R build/claude-minitoo.app ~/Applications/ && open ~/Applications/claude-minitoo.app`
+2. Move the app to the Applications folder in your home folder (`~/Applications`) and open it. If you built it yourself: `cp -R build/claude-minitoo.app ~/Applications/ && open ~/Applications/claude-minitoo.app`
 3. The first time, macOS asks whether claude-minitoo may use Bluetooth. Click **Allow**.
 4. Click the claude-minitoo icon in the menu bar and turn on **Hooks** under "Claude Code". That installs the Claude Code hooks.
 
@@ -128,7 +143,7 @@ To turn it off completely, also turn off **Hooks** before you quit.
 
 ## Using it on another Mac
 
-Copy `claude-minitoo.app` to the other Mac, for example with AirDrop or a USB stick. Pair the MiniToo there and follow [Running it](#running-it) from step 2. No need to build anything.
+[Download](#download) the app there, or copy `claude-minitoo.app` over with AirDrop or a USB stick. Pair the MiniToo there and follow [Running it](#running-it) from step 2. No need to build anything.
 
 If macOS blocks the app because it came from the internet or AirDrop, remove the quarantine flag:
 
@@ -153,6 +168,12 @@ Among other things, the tests check:
 You don't need a MiniToo to run them.
 
 To render the screenshot of the menu bar window again, run `./screenshot.sh`.
+
+## Making a release
+
+1. Set the new version in `Support/Info.plist` (`CFBundleShortVersionString`) and commit it.
+2. Run `./release.sh`. It runs the tests, builds the app and zips it as `build/claude-minitoo-<version>.zip`.
+3. Tag the commit and publish the zip: `gh release create v<version> build/claude-minitoo-<version>.zip`
 
 ## Troubleshooting
 
