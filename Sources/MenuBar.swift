@@ -482,10 +482,10 @@ private struct SessionRow: View {
     }
 }
 
-/// The loading spinner of a working session, turning like the one on the MiniToo.
+/// The loading spinner of a working session. The MiniToo shows circular arrows instead: it can't take animations.
 private struct SpinnerView: View {
     var body: some View {
-        // The window has no transfer to keep small, so it turns one spoke at a time, at the same speed as the MiniToo.
+        // One spoke at a time; one turn takes 800 ms.
         let stepSeconds = Double(StatusScreen.frameDurationMs) / 1000 * Double(StatusScreen.spinnerFrames) / Double(Spinner.spokeCount)
         TimelineView(.periodic(from: .now, by: stepSeconds)) { timeline in
             let step = Int(timeline.date.timeIntervalSinceReferenceDate / stepSeconds)
