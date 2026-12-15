@@ -8,7 +8,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private let watcher: Watcher
     private let hooks = HookModel(installer: .standard)
     private var statusItem: NSStatusItem?
-    private let popover = NSPopover()
+    private var panel: MenuPanel?
     private var subscription: AnyCancellable?
 
     init(watcher: Watcher) {
@@ -18,11 +18,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = self
-        item.button?.action = #selector(togglePopover)
+        item.button?.action = #selector(togglePanel)
         statusItem = item
 
-        popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: MenuView(watcher: watcher, hooks: hooks))
+        panel = MenuPanel(content: MenuView(watcher: watcher, hooks: hooks))
 
         subscription = watcher.$connection.sink { [weak self] connection in self?.updateIcon(for: connection) }
         watcher.start()
@@ -30,19 +29,17 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
     /// Opening the app again (a double-click while it runs) shows the window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showPopover()
+        showPanel()
         return false
     }
 
-    @objc private func togglePopover() {
-        popover.isShown ? popover.performClose(nil) : showPopover()
+    @objc private func togglePanel() {
+        if panel?.isVisible == true { panel?.close() } else { showPanel() }
     }
 
-    private func showPopover() {
-        guard let button = statusItem?.button else { return }
+    private func showPanel() {
         hooks.reload()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        panel?.show(below: statusItem?.button?.window?.frame)
     }
 
     private func updateIcon(for connection: Watcher.Connection) {
@@ -56,6 +53,76 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         image?.isTemplate = true
         statusItem?.button?.image = image
     }
+}
+
+/// The window under the menu bar icon. NSPopover places itself over the menu bar on recent macOS
+/// versions, so this panel puts itself just below the menu bar, under the icon, by itself.
+final class MenuPanel: NSPanel {
+    private var outsideClickMonitor: Any?
+    /// Space between the panel and the sides of the screen; it touches the menu bar at the top.
+    private let screenMargin: CGFloat = 6
+    static let cornerRadius: CGFloat = 13
+
+    init<Content: View>(content: Content) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        isFloatingPanel = true
+        level = .statusBar
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let background = NSVisualEffectView()
+        background.material = .menu
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = Self.cornerRadius
+        background.layer?.cornerCurve = .continuous
+        background.layer?.masksToBounds = true
+        // The thin light edge of macOS's own menu bar windows.
+        background.layer?.borderWidth = 0.5
+        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        let host = NSHostingView(rootView: content)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            host.topAnchor.constraint(equalTo: background.topAnchor),
+            host.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+        ])
+        contentView = background
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    /// Shows the panel under `anchor` (the menu bar icon, in screen coordinates), kept on that screen.
+    func show(below anchor: NSRect?) {
+        let anchor = anchor ?? .zero
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) }
+            ?? NSScreen.main ?? NSScreen.screens[0]
+        guard let content = contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let size = content.fittingSize
+        let visible = screen.visibleFrame
+        // The top of the visible frame is the bottom of the menu bar. Like macOS's own menu bar
+        // windows, the panel starts at the left edge of the icon.
+        let x = min(max(anchor.minX - 8, visible.minX + screenMargin), visible.maxX - size.width - screenMargin)
+        setFrame(NSRect(x: x, y: visible.maxY - size.height, width: size.width, height: size.height), display: true)
+        makeKeyAndOrderFront(nil)
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.close()
+        }
+    }
+
+    override func close() {
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
+        super.close()
+    }
+
+    override func cancelOperation(_ sender: Any?) { close() }
 }
 
 /// The hook state for the window, read again each time the window opens.
@@ -100,113 +167,205 @@ final class HookModel: ObservableObject {
     }
 }
 
+/// Laid out like macOS's own menu bar windows (Wi-Fi, Bluetooth): grey section headers, rows with a
+/// round icon, a switch for the hooks, and menu-style commands at the bottom.
 struct MenuView: View {
     @ObservedObject var watcher: Watcher
     @ObservedObject var hooks: HookModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("claude-minitoo").font(.headline)
-            device
-            Divider()
-            sessions
-            Divider()
-            hookSection
-            Divider()
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Button("Refresh screen") { watcher.refresh() }
+                Text("claude-minitoo").font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
+                Toggle("", isOn: hooksBinding)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .help("Claude Code hooks")
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+            hookNote
+
+            separator
+            section("MiniToo")
+            device
+            separator
+            section("Sessions")
+            sessions
+            separator
+            MenuCommand("Refresh Screen") { watcher.refresh() }
+            MenuCommand("Quit claude-minitoo") { NSApp.terminate(nil) }
+                .padding(.bottom, 6)
         }
-        .padding(14)
-        .frame(width: 300)
+        .frame(width: 320)
     }
+
+    // MARK: Hooks
+
+    /// On when the hooks are installed for this copy of the app; turning it on installs or updates them.
+    private var hooksBinding: Binding<Bool> {
+        Binding(
+            get: { hooks.state == .installed },
+            set: { $0 ? hooks.install() : hooks.uninstall() }
+        )
+    }
+
+    @ViewBuilder private var hookNote: some View {
+        let text: String? = switch hooks.state {
+        case .installed: nil
+        case .outdated: "Claude Code hooks point to an older copy of the app. Turn them on to update."
+        case .notInstalled: "Claude Code hooks are off. Turn them on to follow your sessions."
+        }
+        if let message = hooks.problem ?? text {
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(hooks.problem == nil ? Color.secondary : Color.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+        }
+    }
+
+    // MARK: MiniToo
 
     private var device: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(deviceColor).frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(deviceTitle).font(.system(size: 13, weight: .medium))
-                Text(deviceDetail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+        MenuRow(symbol: "display", tint: deviceTint, title: deviceTitle, subtitle: deviceDetail) {
+            Text(deviceState).font(.system(size: 12)).foregroundStyle(.secondary)
         }
     }
 
-    private var deviceColor: Color {
-        switch watcher.connection {
-        case .connected: .green
-        case .connecting: .orange
-        case .disconnected: .red
-        }
+    private var deviceTint: Color? {
+        if case .connected = watcher.connection { return .accentColor }
+        return nil
     }
 
     private var deviceTitle: String {
         switch watcher.connection {
-        case let .connected(name): "Connected to \(name)"
+        case let .connected(name): name
+        case .connecting, .disconnected: "MiniToo"
+        }
+    }
+
+    private var deviceState: String {
+        switch watcher.connection {
+        case .connected: "Connected"
         case .connecting: "Connecting…"
         case .disconnected: "Not connected"
         }
     }
 
-    private var deviceDetail: String {
+    private var deviceDetail: String? {
         switch watcher.connection {
-        case .connected, .connecting:
-            watcher.lastUpdate.map { "Screen updated at \($0.formatted(date: .omitted, time: .shortened))" }
-                ?? "Waiting for the first update"
-        case let .disconnected(reason): "\(reason) Trying again every 10 seconds."
+        case .connected:
+            watcher.lastUpdate.map { "Updated at \($0.formatted(date: .omitted, time: .shortened))" }
+        case .connecting: nil
+        case let .disconnected(reason): reason
         }
     }
 
-    private var sessions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Sessions").font(.caption).foregroundStyle(.secondary)
-            if watcher.sessions.isEmpty {
-                Text("No active sessions").foregroundStyle(.secondary)
-            }
-            ForEach(watcher.sessions, id: \.sessionId) { session in
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(cgColor: StatusScreen.background(for: session.state)))
-                        .frame(width: 4, height: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(session.project).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                        if let name = session.sessionName, !name.isEmpty {
-                            Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    Text(StatusScreen.title(for: session.state)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
+    // MARK: Sessions
 
-    private var hookSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Claude Code hooks").font(.system(size: 13, weight: .medium))
-                    Text(hookDetail).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                switch hooks.state {
-                case .installed: Button("Remove") { hooks.uninstall() }
-                case .outdated: Button("Update") { hooks.install() }
-                case .notInstalled: Button("Install") { hooks.install() }
-                }
-            }
-            if let problem = hooks.problem {
-                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var sessions: some View {
+        if watcher.sessions.isEmpty {
+            Text("No active sessions")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+        }
+        ForEach(watcher.sessions, id: \.sessionId) { session in
+            MenuRow(
+                symbol: StatusScreen.symbolName(for: session.state) ?? "circle.fill",
+                tint: Color(cgColor: StatusScreen.background(for: session.state)),
+                title: session.project,
+                subtitle: session.sessionName
+            ) {
+                Text(StatusScreen.title(for: session.state)).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
     }
 
-    private var hookDetail: String {
-        switch hooks.state {
-        case .installed: "Installed in ~/.claude/settings.json"
-        case .outdated: "Set up for an older copy of the app"
-        case .notInstalled: "Not installed: the screen won't change"
+    // MARK: Building blocks
+
+    private var separator: some View {
+        Divider().padding(.horizontal, 14).padding(.vertical, 5)
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.top, 2)
+            .padding(.bottom, 4)
+    }
+}
+
+/// A row with a round icon, like the networks in the Wi-Fi menu. A tint fills the circle; without one
+/// the circle is grey.
+private struct MenuRow<Trailing: View>: View {
+    let symbol: String
+    let tint: Color?
+    let title: String
+    let subtitle: String?
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(tint ?? Color.primary.opacity(0.12))
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint == nil ? Color.primary : Color.white)
+            }
+            .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13)).lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing()
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+}
+
+/// A plain command at the bottom of the window, highlighted on hover like a menu item.
+private struct MenuCommand: View {
+    let title: String
+    let action: () -> Void
+    /// Hover state in an object: this build compiles without the SwiftUI macro plugin that @State needs.
+    @StateObject private var hover = Hover()
+
+    private final class Hover: ObservableObject {
+        @Published var active = false
+    }
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hover.active ? Color.primary.opacity(0.1) : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.active = $0 }
+        .padding(.horizontal, 5)
     }
 }

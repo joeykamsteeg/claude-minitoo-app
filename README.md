@@ -33,19 +33,19 @@ This builds `build/claude-minitoo.app`, a universal app for Apple silicon and In
 1. Pair the MiniToo in **System Settings → Bluetooth**. If the Divoom app is open on your phone, disconnect your phone first.
 2. Copy the app to your Applications folder and open it: `cp -R build/claude-minitoo.app ~/Applications/ && open ~/Applications/claude-minitoo.app`
 3. The first time, macOS asks whether claude-minitoo may use Bluetooth. Click **Allow**.
-4. Click the claude-minitoo icon in the menu bar and click **Install** next to "Claude Code hooks".
+4. Click the claude-minitoo icon in the menu bar and turn on the switch at the top. That installs the Claude Code hooks.
 
 That's it: new Claude Code sessions now show up on the MiniToo. To start the app at login, see [Starting at login](#starting-at-login).
 
 ### The menu bar window
 
-The app lives in the menu bar; it has no Dock icon. Its window shows:
+The app lives in the menu bar; it has no Dock icon. Its window looks like macOS's own Wi-Fi menu and shows:
 
-- **The MiniToo:** connected (green), connecting (orange) or not connected (red), with the reason and when the screen was last updated. The menu bar icon changes with it.
+- **The switch at the top:** the Claude Code hooks. On installs them (or updates them for this copy of the app), off removes them.
+- **MiniToo:** connected, connecting or not connected, with the reason and when the screen was last updated. The menu bar icon changes with it.
 - **Sessions:** the sessions on the screen, in the same order.
-- **Claude Code hooks:** whether the hooks are installed, with a button to install, update or remove them.
-- **Refresh screen:** sends the screen again right away, and reconnects if needed. Handy when the MiniToo showed something else in between.
-- **Quit:** stops the app. The screen then stays as it was.
+- **Refresh Screen:** sends the screen again right away, and reconnects if needed. Handy when the MiniToo showed something else in between.
+- **Quit claude-minitoo:** stops the app. The screen then stays as it was.
 
 Opening the app again while it runs shows this window too.
 
@@ -90,7 +90,7 @@ The images above come from the design in Claude Design and are drawn at 3× the 
 - **Hooks:** Claude Code runs `claude-minitoo hook` on six events: SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop and SessionEnd. The hook only writes a small file per session to `~/Library/Application Support/claude-minitoo/sessions/` and exits right away, so it doesn't slow Claude down.
 - **Watcher:** the app keeps the Bluetooth connection open. When something changes, it waits 0.4 seconds for things to settle and then sends the new screen. Every 5 seconds it checks that the MiniToo is still there. If it's gone, the app retries every 10 seconds.
 
-### What the Install button does
+### What the hooks switch does
 
 It adds this hook to each of the six events above in `~/.claude/settings.json`, with `"matcher": ".*"` for PreToolUse and Notification:
 
@@ -98,7 +98,7 @@ It adds this hook to each of the six events above in `~/.claude/settings.json`, 
 { "type": "command", "command": "/Users/<you>/Applications/claude-minitoo.app/Contents/MacOS/claude-minitoo hook", "timeout": 5 }
 ```
 
-Your other settings and other tools' hooks stay as they are. Before writing, the app saves a copy of the old file as `settings.json.claude-minitoo-backup`. The file is written back with its keys sorted, so the order of the lines can change. **Remove** takes out only the claude-minitoo hooks. If you move the app, the window says the hooks are for an older copy; click **Update**.
+Your other settings and other tools' hooks stay as they are. Before writing, the app saves a copy of the old file as `settings.json.claude-minitoo-backup`. The file is written back with its keys sorted, so the order of the lines can change. Turning the switch off takes out only the claude-minitoo hooks. If you move the app, the window says the hooks are for an older copy; turn the switch on to update them.
 
 ### Starting at login
 
@@ -112,13 +112,13 @@ The app logs to `~/Library/Logs/claude-minitoo.log` when started this way (pass 
 
 ### Stopping
 
-Click **Quit** in the menu bar window. To stop it starting at login:
+Click **Quit claude-minitoo** in the menu bar window. To stop it starting at login:
 
 ```bash
 launchctl bootout gui/$(id -u)/io.github.joeykamsteeg.claude-minitoo
 ```
 
-To turn it off completely, also click **Remove** next to "Claude Code hooks" before you quit.
+To turn it off completely, also turn off the hooks switch before you quit.
 
 ## Using it on another Mac
 
