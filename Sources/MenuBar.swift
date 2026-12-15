@@ -24,9 +24,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         panel = MenuPanel(content: MenuView(watcher: watcher, hooks: hooks))
 
         subscriptions.append(watcher.$connection.sink { [weak self] connection in self?.updateIcon(for: connection) })
-        // Sessions coming and going, or a hook message appearing, change the window's height.
-        let contentChanges = Publishers.Merge3(
-            watcher.$sessions.map { _ in () }, watcher.$connection.map { _ in () }, hooks.objectWillChange.map { _ in () }
+        // Sessions coming and going, a hook message appearing, or the volume slider showing with the
+        // sounds change the window's height.
+        let contentChanges = Publishers.Merge4(
+            watcher.$sessions.map { _ in () }, watcher.$connection.map { _ in () }, hooks.objectWillChange.map { _ in () },
+            watcher.$soundsEnabled.map { _ in () }
         )
         subscriptions.append(contentChanges.receive(on: RunLoop.main).sink { [weak self] in self?.panel?.fitContent() })
         watcher.start()
@@ -251,8 +253,8 @@ struct MenuView: View {
             Text("claude-minitoo")
                 .font(.system(size: 13, weight: .bold))
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 2)
+                .padding(.top, 14)
+                .padding(.bottom, 4)
 
             separator
             section("MiniToo")
@@ -268,9 +270,9 @@ struct MenuView: View {
             MenuCommand("Refresh Screen") { watcher.refresh() }
             MenuCommand("Clear All Sessions", enabled: !watcher.sessions.isEmpty) { watcher.clearSessions() }
             MenuCommand("Quit claude-minitoo") { NSApp.terminate(nil) }
-                .padding(.bottom, 6)
+                .padding(.bottom, 8)
         }
-        .frame(width: 320)
+        .frame(width: 340)
     }
 
     // MARK: Hooks
@@ -318,12 +320,17 @@ struct MenuView: View {
     // MARK: MiniToo
 
     private var device: some View {
-        MenuRow(symbol: "display", tint: deviceTint, title: deviceTitle, subtitle: deviceDetail) {
-            // Connected shows the battery instead of a label: the blue icon already says it's connected.
-            if case .connected = watcher.connection {
+        // The reason it isn't connected says what to do, so it gets every line it needs.
+        MenuRow(symbol: "display", tint: deviceTint, title: deviceTitle, subtitle: deviceDetail, subtitleLineLimit: nil) {
+            switch watcher.connection {
+            // The blue icon already says it's connected, so the battery takes the place of a label.
+            case .connected:
                 if let percent = watcher.batteryPercent { battery(percent) }
-            } else {
-                Text(deviceState).font(.system(size: 12)).foregroundStyle(.secondary)
+            case .connecting:
+                Text("Connecting…").font(.system(size: 12)).foregroundStyle(.secondary)
+            // The grey icon and the reason below the name say it; a label would only squeeze the reason.
+            case .disconnected:
+                EmptyView()
             }
         }
     }
@@ -351,14 +358,6 @@ struct MenuView: View {
         }
     }
 
-    private var deviceState: String {
-        switch watcher.connection {
-        case .connected: ""
-        case .connecting: "Connecting…"
-        case .disconnected: "Not connected"
-        }
-    }
-
     private var deviceDetail: String? {
         switch watcher.connection {
         case .connected:
@@ -368,19 +367,47 @@ struct MenuView: View {
         }
     }
 
-    /// Sounds when a session finishes or needs you, played on the MiniToo's speaker.
+    /// Sounds when a session finishes or needs you, played on the MiniToo's speaker, with their volume.
     private var soundRow: some View {
-        MenuRow(
-            symbol: watcher.soundsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-            tint: watcher.soundsEnabled ? .accentColor : nil,
-            title: "Sounds",
-            subtitle: "On Done and Your turn"
-        ) {
-            Toggle("Sounds", isOn: $watcher.soundsEnabled)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
+        VStack(alignment: .leading, spacing: 0) {
+            MenuRow(
+                symbol: watcher.soundsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                tint: watcher.soundsEnabled ? .accentColor : nil,
+                title: "Sounds",
+                subtitle: "On Done and Your turn"
+            ) {
+                Toggle("Sounds", isOn: $watcher.soundsEnabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.small)
+            }
+            if watcher.soundsEnabled {
+                volumeSlider
+            }
         }
+    }
+
+    /// The volume of the sounds, like the slider in macOS's Sound menu. Letting go plays the Done
+    /// sound at the new volume.
+    private var volumeSlider: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "speaker.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+            Slider(value: $watcher.soundVolume, in: 0 ... 1) { editing in
+                if !editing { watcher.previewSound() }
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Volume")
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        }
+        // Lines up with the row's title, past its round icon.
+        .padding(.leading, 50)
+        .padding(.trailing, 14)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
     }
 
     // MARK: Sessions
@@ -401,12 +428,13 @@ struct MenuView: View {
     // MARK: Building blocks
 
     private var separator: some View {
-        Divider().padding(.horizontal, 14).padding(.vertical, 5)
+        Divider().padding(.horizontal, 14).padding(.vertical, 8)
     }
 
+    /// A small heading over a group of rows, like the ones in macOS's Wi-Fi menu.
     private func section(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .padding(.top, 2)
@@ -422,6 +450,8 @@ private struct MenuRow<Trailing: View>: View {
     let tint: Color?
     let title: String
     let subtitle: String?
+    /// nil lets the subtitle take as many lines as it needs.
+    var subtitleLineLimit: Int? = 2
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
@@ -440,14 +470,16 @@ private struct MenuRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 13)).lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .lineLimit(subtitleLineLimit)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             trailing()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
     }
 }
 
@@ -476,6 +508,12 @@ private struct SessionRow: View {
                 Text(StatusScreen.title(for: session.state)).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
+        // Highlighted on hover like a menu item, so it's clear which session the ⓧ removes.
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(hover.active ? Color.primary.opacity(0.07) : Color.clear)
+                .padding(.horizontal, 5)
+        )
         .contentShape(Rectangle())
         .onHover { hover.active = $0 }
         .contextMenu { Button("Remove Session", action: remove) }
