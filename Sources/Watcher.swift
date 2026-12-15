@@ -25,6 +25,10 @@ final class Watcher: ObservableObject {
     private var lastSignature: [String]?
     private var lastRefresh = Date()
     private var lastLinkCheck = Date()
+    /// No new transfer before this time: the MiniToo needs a moment to take in the last one.
+    private var quietUntil = Date.distantPast
+    /// Transfers in a row the MiniToo didn't accept; after a few it is probably stuck on its own loading screen.
+    private var refusals = 0
 
     /// Wait until the status has been quiet this long, so a burst of tool calls sends one image.
     private let settleTime: TimeInterval = 0.4
@@ -34,6 +38,12 @@ final class Watcher: ObservableObject {
     private let refreshInterval: TimeInterval = 60
     /// How often to check that the MiniToo is still there while nothing is being sent.
     private let linkCheckInterval: TimeInterval = 5
+    /// Pause after a transfer. Back-to-back transfers, above all animations, can leave the MiniToo
+    /// stuck on its own loading screen until its button is pressed.
+    private let pauseAfterImage: TimeInterval = 1
+    private let pauseAfterAnimation: TimeInterval = 4
+    /// JPEG quality for animation frames: a bit lower than for a single image, so the transfer is shorter.
+    private let animationQuality = 0.75
 
     init(store: SessionStore = .standard, address: String?) {
         self.store = store
@@ -85,7 +95,7 @@ final class Watcher: ObservableObject {
         }
         checkLink()
         let settled = pendingSince.map { Date().timeIntervalSince($0) >= settleTime } ?? (lastSentImage == nil)
-        guard settled, Date() >= retryAfter else { return }
+        guard settled, Date() >= retryAfter, Date() >= quietUntil else { return }
         sessions = currentSessions()
         if show(sessions) { pendingSince = nil }
     }
@@ -110,7 +120,9 @@ final class Watcher: ObservableObject {
     /// Returns false when sending failed and should be tried again later.
     private func show(_ sessions: [ClaudeStatus]) -> Bool {
         do {
-            let frames = try StatusScreen.frames(for: sessions).map { try TextRenderer.jpegData(of: $0) }
+            let images = try StatusScreen.frames(for: sessions)
+            let quality = images.count > 1 ? animationQuality : 0.9
+            let frames = try images.map { try TextRenderer.jpegData(of: $0, quality: quality) }
             let image = frames.reduce(Data(), +)
             guard image != lastSentImage else { return true }
             let payload = try MiniTooProtocol.fullScreenPayload(jpegFrames: frames, speedMs: StatusScreen.frameDurationMs)
@@ -122,6 +134,8 @@ final class Watcher: ObservableObject {
             }
             lastSentImage = image
             lastUpdate = Date()
+            refusals = 0
+            quietUntil = Date().addingTimeInterval(frames.count > 1 ? pauseAfterAnimation : pauseAfterImage)
             connection = .connected(device: sender.device.name ?? "MiniToo")
             log("Showing \(frames.count == 1 ? "" : "\(frames.count) frames, \(payload.count) bytes: ")" + (sessions.isEmpty ? "no sessions" : sessions.map { "\(StatusScreen.title(for: $0.state)) (\($0.project))" }.joined(separator: ", ")))
             return true
@@ -129,11 +143,14 @@ final class Watcher: ObservableObject {
             log("Could not update the MiniToo: \(error). Trying again in \(Int(retryDelay)) s.")
             sender?.close()
             sender = nil
-            connection = .disconnected(reason: Self.reason(for: error))
+            if case WatchError.notAccepted = error { refusals += 1 } else { refusals = 0 }
+            connection = .disconnected(reason: refusals >= 2 ? Self.stuckReason : Self.reason(for: error))
             retryAfter = Date().addingTimeInterval(retryDelay)
             return false
         }
     }
+
+    static let stuckReason = "The MiniToo seems stuck on its loading screen. Press its button, or switch it off and on."
 
     /// A short explanation for the menu bar window; the log keeps the full error.
     static func reason(for error: Error) -> String {
