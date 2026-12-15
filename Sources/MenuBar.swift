@@ -53,15 +53,62 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
 
     private func updateIcon(for connection: Watcher.Connection) {
-        let name: String
-        switch connection {
-        case .connected: name = "rectangle.split.1x2"
-        case .connecting: name = "rectangle.dashed"
-        case .disconnected: name = "exclamationmark.triangle"
+        let state: MiniTooIcon.State = switch connection {
+        case .connected: .connected
+        case .connecting: .connecting
+        case .disconnected: .disconnected
         }
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "claude-minitoo")
-        image?.isTemplate = true
-        statusItem?.button?.image = image
+        statusItem?.button?.image = MiniTooIcon.image(for: state)
+    }
+}
+
+/// The menu bar icon: a small retro PC like the MiniToo itself. Connected, its screen shows the three
+/// session bars; connecting, the screen is empty; not connected, a line crosses it out.
+enum MiniTooIcon {
+    enum State { case connected, connecting, disconnected }
+
+    static func image(for state: State) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            draw(state)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "claude-minitoo"
+        return image
+    }
+
+    private static func draw(_ state: State) {
+        NSColor.black.setFill()
+        // The upright case, with the screen and the disk slot cut out of it.
+        let body = NSBezierPath(roundedRect: NSRect(x: 3, y: 1.5, width: 12, height: 15), xRadius: 2.5, yRadius: 2.5)
+        let screen = NSRect(x: 4.75, y: 6.75, width: 8.5, height: 8)
+        body.append(NSBezierPath(roundedRect: screen, xRadius: 1, yRadius: 1))
+        body.append(NSBezierPath(roundedRect: NSRect(x: 9, y: 3.5, width: 4, height: 1.25), xRadius: 0.6, yRadius: 0.6))
+        body.windingRule = .evenOdd
+        body.fill()
+
+        switch state {
+        case .connected:
+            for row in 0 ..< 3 {
+                let y = screen.minY + 1.25 + CGFloat(row) * 2.15
+                NSBezierPath(roundedRect: NSRect(x: screen.minX + 1.25, y: y, width: screen.width - 2.5, height: 1.4), xRadius: 0.4, yRadius: 0.4).fill()
+            }
+        case .connecting:
+            break
+        case .disconnected:
+            // A slash with a clear edge, so it stands apart from the case behind it.
+            let slash = NSBezierPath()
+            slash.move(to: NSPoint(x: 2, y: 17))
+            slash.line(to: NSPoint(x: 16, y: 1))
+            slash.lineCapStyle = .round
+            NSGraphicsContext.current?.compositingOperation = .clear
+            slash.lineWidth = 3.5
+            slash.stroke()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setStroke()
+            slash.lineWidth = 1.5
+            slash.stroke()
+        }
     }
 }
 
