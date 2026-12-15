@@ -191,8 +191,7 @@ final class Watcher: ObservableObject {
         let frames: [Data], image: Data, packets: [Data], payloadSize: Int, sender: BluetoothSender
         do {
             let images = try StatusScreen.frames(for: sessions)
-            let quality = images.count > 1 ? StatusScreen.animationQuality : 0.9
-            frames = try images.map { try TextRenderer.jpegData(of: $0, quality: quality) }
+            frames = try images.map { try TextRenderer.jpegData(of: $0, quality: 0.9) }
             image = frames.reduce(Data(), +)
             guard image != lastSentImage || forceSend else {
                 pendingSince = nil

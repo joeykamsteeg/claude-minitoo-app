@@ -38,18 +38,16 @@ enum StatusScreen {
         return bars + Array(repeating: .empty, count: count - bars.count)
     }
 
-    /// Frames of the loading animation for a working session; 4 steps of 90° make a seamless loop.
-    /// Few frames on purpose: the MiniToo shows its own loading screen for as long as a transfer takes.
+    /// Steps of the loading spinner's animation in the menu bar window; 4 steps of 90° make a seamless loop.
     static let spinnerFrames = 4
-    /// How long the MiniToo shows each frame.
+    /// How long each step of the spinner lasts.
     static let frameDurationMs: UInt16 = 200
-    /// JPEG quality for animation frames: lower than for a single image, so the transfer is shorter.
-    static let animationQuality = 0.6
 
-    /// The images to send: an animation when a working session is on the screen, else one image.
+    /// The images to send: always one still image, with the spinner standing still for a working session.
+    /// Animations left the MiniToo stuck on its own loading screen, sometimes after minutes, until it was
+    /// switched off and on: with 4 frames, and with 2 frames and a 10 s pause after each one too.
     static func frames(for sessions: [ClaudeStatus]) throws -> [CGImage] {
-        let animated = bars(for: sessions).contains { if case let .session(status) = $0 { status.state == .working } else { false } }
-        return try (0 ..< (animated ? spinnerFrames : 1)).map { try render(sessions, frame: $0) }
+        [try render(sessions)]
     }
 
     /// `frame` is the step of the loading animation, from 0 to `spinnerFrames` - 1.
@@ -135,7 +133,7 @@ enum StatusScreen {
         context.saveGState()
         context.setLineCap(.round)
         context.setLineWidth(2.6)
-        // Each frame moves the bright spoke on by two: 4 frames make a full turn, half the transfer of 8.
+        // Each frame moves the bright spoke on by two spokes.
         for spoke in Spinner.spokes(frame: frame * Spinner.spokeCount / spinnerFrames) {
             // Core Graphics turns counter-clockwise from the right; the spinner starts at the top.
             let angle = CGFloat.pi / 2 - spoke.angle
