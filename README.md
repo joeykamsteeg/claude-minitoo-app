@@ -1,151 +1,151 @@
-# minitoo-hello
+# claude-minitoo-app
 
-Laat op een Divoom MiniToo zien wat je Claude Code-sessies doen. Je kunt er ook gewone tekst mee op het scherm zetten, zoals "Hallo World".
+Show what your Claude Code sessions are doing on a Divoom MiniToo. It can also put plain text on the screen, like "Hallo World".
 
-<img src="docs/screenshots/three-sessions.png" width="320" alt="Drie Claude Code-sessies op de MiniToo: één wacht op jou, één is bezig en één is klaar">
+<img src="docs/screenshots/three-sessions.png" width="320" alt="Three Claude Code sessions on the MiniToo: one waiting for you, one working and one done">
 
-## Hoe het werkt
+## How it works
 
-De MiniToo heeft een klein scherm van 160×128 pixels. Er draaien geen apps op. Je stuurt er een plaatje naartoe en dat blijft staan.
+The MiniToo has a small 160×128 screen. It doesn't run apps: you send it an image and it keeps showing it.
 
-Dat plaatje gaat via **Bluetooth** naar de MiniToo (RFCOMM-kanaal 1). Via de USB-poort kan het niet, voor zover bekend. Dit programma doet drie dingen:
+Images go over **Bluetooth** (RFCOMM channel 1). As far as anyone knows, the USB port can't be used for this. The app does three things:
 
-1. Het tekent een plaatje van 160×128 en maakt er een JPEG van (`Sources/TextRenderer.swift`).
-2. Het verpakt dat plaatje zoals de Divoom-app dat ook doet (`Sources/MiniTooProtocol.swift`).
-3. Het stuurt het via Bluetooth naar de MiniToo (`Sources/BluetoothSender.swift`).
+1. Draws a 160×128 image and encodes it as a JPEG (`Sources/TextRenderer.swift`).
+2. Wraps it in the Divoom protocol, the same way the Divoom app does (`Sources/MiniTooProtocol.swift`).
+3. Sends it to the MiniToo over Bluetooth (`Sources/BluetoothSender.swift`).
 
-Hoe het protocol werkt, komt uit [divoom-minitoo](https://github.com/bugzmanov/divoom-minitoo) (FINDINGS.md §8i) en [divoom-minitoo-osx](https://github.com/alvinunreal/divoom-minitoo-osx). Je hebt geen Python, Homebrew of `blueutil` nodig. Het is één los programma.
+The protocol details come from [divoom-minitoo](https://github.com/bugzmanov/divoom-minitoo) (FINDINGS.md §8i) and [divoom-minitoo-osx](https://github.com/alvinunreal/divoom-minitoo-osx). No Python, Homebrew or `blueutil` needed: it's a single binary.
 
-Let op: de MiniToo kent ook een vierkant formaat (128×128). Dat laat een rand zien, en een plaatje van 160×128 in dat formaat laat de MiniToo herstarten. Daarom gebruikt dit programma alleen JPEG.
+One thing to watch out for: the MiniToo also has a square 128×128 format. That one shows a border, and sending a 160×128 image in it makes the MiniToo reboot. So this app only uses JPEG.
 
-## Bouwen
+## Building
 
-Je hebt nodig: macOS 13 of nieuwer en de Xcode Command Line Tools (`xcode-select --install`).
+You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
 ./build.sh
 ```
 
-Dit maakt `build/MiniToo Hello.app`. De app werkt op Macs met Apple silicon en op Intel-Macs.
+This builds `build/MiniToo Hello.app`, a universal app for Apple silicon and Intel Macs.
 
-## Tekst op het scherm zetten
+## Putting text on the screen
 
-1. Koppel de MiniToo in **Systeeminstellingen → Bluetooth**. Is de Divoom-app op je telefoon open? Verbreek dan eerst de verbinding met je telefoon.
-2. Dubbelklik op **MiniToo Hello.app**. Je ziet dan "Hallo World". Of start de app vanuit Terminal:
+1. Pair the MiniToo in **System Settings → Bluetooth**. If the Divoom app is open on your phone, disconnect your phone first.
+2. Double-click **MiniToo Hello.app** to show "Hallo World". Or start it from Terminal:
 
 ```bash
 open -W "build/MiniToo Hello.app"
 ```
 
-Wil je eigen tekst? Zet die achter `--args`. Met `|` begin je een nieuwe regel. Zo zie je ook de meldingen in je terminal:
+For your own text, pass it after `--args`. Use `|` for a line break. This also prints the app's output in your terminal:
 
 ```bash
-open -W --stdout /dev/tty --stderr /dev/tty "build/MiniToo Hello.app" --args "Goede|morgen"
+open -W --stdout /dev/tty --stderr /dev/tty "build/MiniToo Hello.app" --args "Good|morning"
 ```
 
-De eerste keer vraagt macOS of MiniToo Hello Bluetooth mag gebruiken. Kies **Sta toe**.
+The first time, macOS asks whether MiniToo Hello may use Bluetooth. Click **Allow**.
 
-Waarom start je de app en niet `build/minitoo-hello`? macOS geeft Bluetooth-toestemming per app. Start je het programma los, dan vraagt macOS de toestemming aan Terminal of je editor. Dat lukt niet, en dan stopt macOS het programma meteen. Alleen `--dry-run` en `--preview` werken wel los.
+Why go through the app instead of running `build/minitoo-hello` directly? macOS grants Bluetooth access per app. If you run the binary directly, macOS asks on behalf of Terminal or your editor instead. That fails, and macOS kills the process straight away. Only `--dry-run` and `--preview` work when run directly.
 
-Andere opties:
+Other options:
 
-| Optie | Wat het doet |
+| Option | What it does |
 | --- | --- |
-| `--address B1:21:81:B1:F0:84` | Een bepaalde MiniToo kiezen. Zonder deze optie kiest het programma de eerste gekoppelde. |
-| `--preview hallo.png` | Het plaatje opslaan dat op het scherm komt |
-| `--dry-run` | Alles klaarmaken, maar niets versturen |
+| `--address B1:21:81:B1:F0:84` | Use a specific MiniToo. By default it picks the first paired one. |
+| `--preview hallo.png` | Save the image that would go on the screen |
+| `--dry-run` | Prepare everything, but don't send anything |
 
-## Je Claude Code-sessies op het scherm
+## Your Claude Code sessions on the screen
 
-De MiniToo laat tot drie sessies tegelijk zien, elk in een eigen balk. De balken zijn even hoog.
+The MiniToo shows up to three sessions at once, each in its own bar. The bars are all the same height.
 
-| Eén sessie | Drie sessies |
+| One session | Three sessions |
 | --- | --- |
-| <img src="docs/screenshots/one-session.png" width="320" alt="Eén sessie die op je wacht, met twee lege balken eronder"> | <img src="docs/screenshots/three-sessions.png" width="320" alt="Drie sessies: één wacht op jou, één is bezig en één is klaar"> |
+| <img src="docs/screenshots/one-session.png" width="320" alt="One session waiting for you, with two empty bars below it"> | <img src="docs/screenshots/three-sessions.png" width="320" alt="Three sessions: one waiting for you, one working and one done"> |
 
-Dit staat er in een balk:
+Each bar shows:
 
-- **Links:** de naam van de repository (vet) en daaronder de naam van de sessie. Werk je in een worktree of in een submap? Dan zie je toch de naam van de repository.
-- **De kleur:** wat de sessie doet (zie de tabel hieronder).
-- **Rechts:** een wit icoon.
+- **On the left:** the repository name in bold, with the session name below it. In a worktree or a subfolder you still get the repository name.
+- **The color:** what the session is doing (see the table below).
+- **On the right:** a white icon.
 
-| Status | Kleur | Icoon | Wanneer |
+| State | Color | Icon | When |
 | --- | --- | --- | --- |
-| Your turn | rood | ⚠ | Claude wacht op jou, bijvoorbeeld voor toestemming |
-| Working | oranje | hamer | Claude is bezig |
-| Done | groen | ✓ | Claude is klaar met antwoorden |
-| Ready | blauw | geen | de sessie is net gestart |
-| Off | bijna zwart | geen | er is geen sessie |
+| Your turn | red | ⚠ | Claude is waiting for you, for example for a permission |
+| Working | orange | hammer | Claude is busy |
+| Done | green | ✓ | Claude has finished its reply |
+| Ready | blue | none | the session has just started |
+| Off | near-black | none | there are no sessions |
 
-De volgorde: sessies die op jou wachten staan bovenaan. Daarna komen de sessies die bezig zijn, dan die klaar zijn en dan de nieuwe. Hebben twee sessies dezelfde status? Dan staat de nieuwste boven. Heb je meer dan drie sessies? Dan zie je er twee, en in de onderste balk hoeveel er niet passen, bijvoorbeeld "+3 more sessions".
+Sessions waiting for you come first, then the ones that are working, then the finished ones, then the new ones. Within the same state, the most recent one goes on top. With more than three sessions you see the first two, and the bottom bar tells you how many didn't fit, for example "+3 more sessions".
 
-Goed om te weten:
+Good to know:
 
-- De naam van de sessie komt uit het transcript van Claude Code. Heeft de sessie nog geen naam? Dan zie je alleen de naam van de repository.
-- Sluit je een sessie, dan verdwijnt hij van het scherm. Een sessie waarin 8 uur niets gebeurt, verdwijnt ook. Dat helpt als Claude Code is gecrasht.
-- Een sessie komt pas op het scherm als er iets in gebeurt. Een sessie die al openstond, zie je dus pas als je er weer iets in doet.
+- The session name comes from the Claude Code transcript. If a session has no name yet, the bar only shows the repository name.
+- A session disappears when you close it. It also disappears after 8 hours without activity, which covers the case where Claude Code crashed.
+- A session only shows up once something happens in it. So a session that was already open appears the next time you do something in it.
 
-De plaatjes hierboven komen uit het ontwerp in Claude Design. Ze zijn 3× zo groot als het echte scherm.
+The images above come from the design in Claude Design and are drawn at 3× the real screen size.
 
-### Hoe het werkt
+### Under the hood
 
-- **Hooks:** Claude Code start `minitoo-hello hook` bij zes momenten: SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop en SessionEnd. De hook schrijft alleen een klein bestand per sessie in `~/Library/Application Support/MiniToo Hello/sessions/`. Hij is meteen klaar, dus Claude wordt er niet trager van.
-- **Watcher:** `minitoo-hello watch` houdt de Bluetooth-verbinding open. Verandert er iets, dan wacht hij 0,4 seconde en stuurt dan het nieuwe scherm. Is de MiniToo weg? Dan probeert hij het elke 10 seconden opnieuw.
+- **Hooks:** Claude Code runs `minitoo-hello hook` on six events: SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop and SessionEnd. The hook only writes a small file per session to `~/Library/Application Support/MiniToo Hello/sessions/` and exits right away, so it doesn't slow Claude down.
+- **Watcher:** `minitoo-hello watch` keeps the Bluetooth connection open. When something changes, it waits 0.4 seconds for things to settle and then sends the new screen. If the MiniToo goes away, it retries every 10 seconds.
 
-### Installeren
+### Installing
 
-1. Kopieer de app: `cp -R "build/MiniToo Hello.app" ~/Applications/`
-2. Open `~/.claude/settings.json`. Voeg deze hook toe bij elk van de zes momenten hierboven. Zet bij PreToolUse en Notification ook `"matcher": ".*"`.
+1. Copy the app: `cp -R "build/MiniToo Hello.app" ~/Applications/`
+2. In `~/.claude/settings.json`, add this hook to each of the six events above. For PreToolUse and Notification, also set `"matcher": ".*"`.
 
    ```json
-   { "type": "command", "command": "'/Users/<jij>/Applications/MiniToo Hello.app/Contents/MacOS/minitoo-hello' hook", "timeout": 5 }
+   { "type": "command", "command": "'/Users/<you>/Applications/MiniToo Hello.app/Contents/MacOS/minitoo-hello' hook", "timeout": 5 }
    ```
 
-3. Laat de watcher starten als je inlogt. Maak daarvoor een LaunchAgent: `~/Library/LaunchAgents/io.mechhive.minitoo-hello.plist`. Die draait `open -W -g "~/Applications/MiniToo Hello.app" --args watch`, met RunAtLoad en KeepAlive aan. Zet hem aan met:
+3. Start the watcher at login with a LaunchAgent: `~/Library/LaunchAgents/io.mechhive.minitoo-hello.plist`. It runs `open -W -g "~/Applications/MiniToo Hello.app" --args watch`, with RunAtLoad and KeepAlive on. Load it with:
 
    ```bash
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.mechhive.minitoo-hello.plist
    ```
 
-Wat de watcher doet, staat in `~/Library/Logs/MiniToo Hello.log`.
+The watcher logs to `~/Library/Logs/MiniToo Hello.log`.
 
-### Stoppen
+### Stopping
 
 ```bash
 launchctl bootout gui/$(id -u)/io.mechhive.minitoo-hello
 ```
 
-Wil je het helemaal uitzetten? Haal dan ook de zes `minitoo-hello hook`-regels uit `~/.claude/settings.json`.
+To turn it off completely, also remove the six `minitoo-hello hook` entries from `~/.claude/settings.json`.
 
-## Op een andere Mac gebruiken
+## Using it on another Mac
 
-Kopieer `MiniToo Hello.app` naar de andere Mac, bijvoorbeeld met AirDrop of een USB-stick. Koppel daar de MiniToo en dubbelklik op de app. Je hoeft daar niets te bouwen.
+Copy `MiniToo Hello.app` to the other Mac, for example with AirDrop or a USB stick. Pair the MiniToo there and double-click the app. No need to build anything.
 
-Blokkeert macOS de app omdat hij van internet of AirDrop komt? Haal dan de blokkade weg:
+If macOS blocks the app because it came from the internet or AirDrop, remove the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine "MiniToo Hello.app"
 ```
 
-## Testen
+## Testing
 
 ```bash
 ./test.sh
 ```
 
-De tests controleren onder andere:
+Among other things, the tests check:
 
-- of de pakketjes voor de MiniToo goed zijn opgebouwd, vergeleken met opnames van de Android-app;
-- of de JPEG klopt (160×128, baseline) en de tekst het hele scherm vult;
-- of hook-meldingen de juiste status geven, met de juiste naam van de repository;
-- of de sessies goed worden opgeslagen en in de goede volgorde op het scherm komen.
+- that the packets for the MiniToo are built correctly, compared with captures from the Android app;
+- that the JPEG is right (160×128, baseline) and the text fills the screen;
+- that hook events turn into the right state, with the right repository name;
+- that sessions are stored correctly and end up on the screen in the right order.
 
-Je hebt er geen MiniToo voor nodig.
+You don't need a MiniToo to run them.
 
-## Problemen
+## Troubleshooting
 
-- **"could not open the MiniToo's RFCOMM channel":** zet de MiniToo aan, houd hem dichtbij en verbreek de verbinding met je telefoon. Het programma verbreekt zelf één keer de audioverbinding van de Mac en probeert het dan opnieuw.
-- **"did not confirm":** kijk op het scherm. Vaak is het plaatje toch goed aangekomen.
-- **Zien wat de MiniToo terugstuurt:** start de app met `MINITOO_DEBUG=1`, bijvoorbeeld `open -W --env MINITOO_DEBUG=1 --stdout /dev/tty --stderr /dev/tty "build/MiniToo Hello.app"`.
-- **De MiniToo herstart of het scherm wordt zwart:** het plaatje had een verkeerd formaat. Reageert de MiniToo niet meer? Zet hem dan uit en weer aan.
-- **Het programma stopt meteen zonder melding (exit 134):** je hebt `minitoo-hello` los gestart. Gebruik de app (zie "Tekst op het scherm zetten").
+- **"could not open the MiniToo's RFCOMM channel":** turn the MiniToo on, keep it close and disconnect your phone. The app drops the Mac's audio connection to the MiniToo once by itself and tries again.
+- **"did not confirm":** check the screen. The image often arrives fine anyway.
+- **Seeing what the MiniToo sends back:** start the app with `MINITOO_DEBUG=1`, for example `open -W --env MINITOO_DEBUG=1 --stdout /dev/tty --stderr /dev/tty "build/MiniToo Hello.app"`.
+- **The MiniToo reboots or the screen goes black:** the image was in the wrong format. If the MiniToo stops responding, turn it off and on again.
+- **The app quits right away without a message (exit 134):** you ran `minitoo-hello` directly. Use the app instead (see "Putting text on the screen").
