@@ -200,13 +200,13 @@ check(StatusScreen.icon(for: .working) == nil, "working has no symbol: it gets t
 // A working session makes the screen an animation of the spinner; without one it is a single image.
 let workingFrames = try StatusScreen.frames(for: [session("1", .working, minutesAgo: 0), session("2", .done, minutesAgo: 0)])
 check(workingFrames.count == StatusScreen.spinnerFrames, "a working session → \(StatusScreen.spinnerFrames) animation frames")
-let frameData = try workingFrames.map { try TextRenderer.jpegData(of: $0) }
+let frameData = try workingFrames.map { try TextRenderer.jpegData(of: $0, quality: StatusScreen.animationQuality) }
 check(Set(frameData).count == frameData.count, "every animation frame is different")
 check(try StatusScreen.frames(for: [session("1", .done, minutesAgo: 0), session("2", .waiting, minutesAgo: 0)]).count == 1, "no working session → one image")
 check(try StatusScreen.frames(for: (1...5).map { session("\($0)", $0 == 5 ? .working : .done, minutesAgo: Double($0)) }).count == 1, "a working session that doesn't fit on the screen doesn't animate it")
 check(Spinner.spokes(frame: 3).max { $0.opacity < $1.opacity }?.angle == Spinner.spokes(frame: 0)[3].angle, "the brightest spoke moves one step per frame")
 let animated = try MiniTooProtocol.fullScreenPayload(jpegFrames: frameData, speedMs: StatusScreen.frameDurationMs)
-check(animated[1] == UInt8(StatusScreen.spinnerFrames) && animated.count < 120_000, "the animation fits in one transfer (\(animated.count) bytes)")
+check(animated[1] == UInt8(StatusScreen.spinnerFrames) && animated.count < 25_000, "the animation is small, so the MiniToo's own loading screen is short (\(animated.count) bytes)")
 
 let plainBar = try StatusScreen.render([session("i", .ready, minutesAgo: 0)])
 let iconBar = try StatusScreen.render([session("i", .done, minutesAgo: 0)])

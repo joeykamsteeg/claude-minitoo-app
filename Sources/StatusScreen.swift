@@ -38,10 +38,13 @@ enum StatusScreen {
         return bars + Array(repeating: .empty, count: count - bars.count)
     }
 
-    /// Frames of the loading animation for a working session; 8 steps of 45° make a seamless loop.
-    static let spinnerFrames = 8
+    /// Frames of the loading animation for a working session; 4 steps of 90° make a seamless loop.
+    /// Few frames on purpose: the MiniToo shows its own loading screen for as long as a transfer takes.
+    static let spinnerFrames = 4
     /// How long the MiniToo shows each frame.
-    static let frameDurationMs: UInt16 = 100
+    static let frameDurationMs: UInt16 = 200
+    /// JPEG quality for animation frames: lower than for a single image, so the transfer is shorter.
+    static let animationQuality = 0.6
 
     /// The images to send: an animation when a working session is on the screen, else one image.
     static func frames(for sessions: [ClaudeStatus]) throws -> [CGImage] {
@@ -132,7 +135,8 @@ enum StatusScreen {
         context.saveGState()
         context.setLineCap(.round)
         context.setLineWidth(2.6)
-        for spoke in Spinner.spokes(frame: frame) {
+        // Each frame moves the bright spoke on by two: 4 frames make a full turn, half the transfer of 8.
+        for spoke in Spinner.spokes(frame: frame * Spinner.spokeCount / spinnerFrames) {
             // Core Graphics turns counter-clockwise from the right; the spinner starts at the top.
             let angle = CGFloat.pi / 2 - spoke.angle
             let direction = CGPoint(x: cos(angle), y: sin(angle))

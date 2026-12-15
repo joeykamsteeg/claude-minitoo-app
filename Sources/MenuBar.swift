@@ -469,8 +469,10 @@ private struct SessionRow: View {
 /// The loading spinner of a working session, turning like the one on the MiniToo.
 private struct SpinnerView: View {
     var body: some View {
-        TimelineView(.periodic(from: .now, by: Double(StatusScreen.frameDurationMs) / 1000)) { timeline in
-            let step = Int(timeline.date.timeIntervalSinceReferenceDate * 1000 / Double(StatusScreen.frameDurationMs))
+        // The window has no transfer to keep small, so it turns one spoke at a time, at the same speed as the MiniToo.
+        let stepSeconds = Double(StatusScreen.frameDurationMs) / 1000 * Double(StatusScreen.spinnerFrames) / Double(Spinner.spokeCount)
+        TimelineView(.periodic(from: .now, by: stepSeconds)) { timeline in
+            let step = Int(timeline.date.timeIntervalSinceReferenceDate / stepSeconds)
             Canvas { context, size in
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
                 let outer = min(size.width, size.height) / 2

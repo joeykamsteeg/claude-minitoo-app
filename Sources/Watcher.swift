@@ -48,8 +48,6 @@ final class Watcher: ObservableObject {
     /// stuck on its own loading screen until its button is pressed.
     private let pauseAfterImage: TimeInterval = 1
     private let pauseAfterAnimation: TimeInterval = 4
-    /// JPEG quality for animation frames: a bit lower than for a single image, so the transfer is shorter.
-    private let animationQuality = 0.75
 
     init(store: SessionStore = .standard, address: String?) {
         self.store = store
@@ -143,7 +141,7 @@ final class Watcher: ObservableObject {
     private func show(_ sessions: [ClaudeStatus]) -> Bool {
         do {
             let images = try StatusScreen.frames(for: sessions)
-            let quality = images.count > 1 ? animationQuality : 0.9
+            let quality = images.count > 1 ? StatusScreen.animationQuality : 0.9
             let frames = try images.map { try TextRenderer.jpegData(of: $0, quality: quality) }
             let image = frames.reduce(Data(), +)
             guard image != lastSentImage else { return true }
