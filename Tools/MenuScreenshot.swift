@@ -9,7 +9,7 @@ let sessions = [
     ClaudeStatus(state: .working, project: "weather-app", detail: "", sessionId: "2", updatedAt: now, sessionName: "Add hourly forecast"),
     ClaudeStatus(state: .done, project: "docs-site", detail: "", sessionId: "3", updatedAt: now, sessionName: "Update README"),
 ]
-let watcher = Watcher.snapshot(connection: .connected(device: "Divoom MiniToo-Audio"), sessions: sessions, lastUpdate: now)
+let watcher = Watcher.snapshot(connection: .connected(device: "Divoom MiniToo-Audio"), sessions: sessions, lastUpdate: now, batteryPercent: 80)
 // Hooks installed in a throwaway settings file, so the switch shows as on.
 let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 let installer = HookInstaller(settingsURL: home.appendingPathComponent("settings.json"), executablePath: "/Applications/claude-minitoo.app/Contents/MacOS/claude-minitoo")

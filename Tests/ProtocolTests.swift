@@ -233,6 +233,12 @@ check(SoundCue.cue(previous: states([("a", .done)]), current: [session("a", .don
 check(SoundCue.cue(previous: states([("a", .ready)]), current: [session("a", .working, minutesAgo: 0)]) == nil, "starting to work stays quiet")
 check(SoundCue.cue(previous: states([("a", .working), ("b", .working)]), current: [session("a", .done, minutesAgo: 0), session("b", .waiting, minutesAgo: 0)]) == .yourTurn, "several changes → one sound, your turn first")
 
+// Battery: macOS gives 0 when it doesn't know; the icon follows the level like the Bluetooth menu.
+check(Battery.level(0) == nil && Battery.level(101) == nil && Battery.level(-1) == nil, "an unknown or impossible battery level shows nothing")
+check(Battery.level(1) == 1 && Battery.level(100) == 100, "a real battery level is kept")
+check(Battery.symbol(for: 100) == "battery.100" && Battery.symbol(for: 50) == "battery.50" && Battery.symbol(for: 5) == "battery.0", "the battery icon follows the level")
+check(Battery.isLow(20) && !Battery.isLow(21), "20% and below counts as low")
+
 // The hook installer adds one hook per event, keeps other tools' hooks, and removes only its own.
 let hookDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 let settingsURL = hookDir.appendingPathComponent(".claude/settings.json")

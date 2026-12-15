@@ -1,3 +1,4 @@
+import IOBluetooth
 import Combine
 import Foundation
 
@@ -14,6 +15,8 @@ final class Watcher: ObservableObject {
     @Published private(set) var connection = Connection.connecting
     @Published private(set) var sessions: [ClaudeStatus] = []
     @Published private(set) var lastUpdate: Date?
+    /// The MiniToo's battery level in percent, when macOS knows it.
+    @Published private(set) var batteryPercent: Int?
     /// Play a sound when a session finishes or needs you. Remembered between launches.
     @Published var soundsEnabled = UserDefaults.standard.object(forKey: "soundsEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(soundsEnabled, forKey: "soundsEnabled") }
@@ -125,12 +128,32 @@ final class Watcher: ObservableObject {
     private func checkLink() {
         guard Date().timeIntervalSince(lastLinkCheck) >= linkCheckInterval, let sender else { return }
         lastLinkCheck = Date()
-        guard !sender.device.isConnected() else { return }
+        guard !sender.device.isConnected() else {
+            updateBattery(of: sender.device)
+            return
+        }
+        batteryPercent = nil
         log("Lost the connection to the MiniToo.")
         sender.close()
         self.sender = nil
         lastSentImage = nil
         connection = .disconnected(reason: "The MiniToo is off or out of range.")
+    }
+
+    private func updateBattery(of device: IOBluetoothDevice) {
+        let percent = Self.batteryPercent(of: device)
+        guard percent != batteryPercent else { return }
+        log("Battery level: \(percent.map { "\($0)%" } ?? "unknown")")
+        batteryPercent = percent
+    }
+
+    /// The battery level macOS shows in its Bluetooth menu. IOBluetooth has no public API for it,
+    /// so this asks for the property by name and gives nil when it isn't there or macOS doesn't know.
+    static func batteryPercent(of device: IOBluetoothDevice) -> Int? {
+        let key = "batteryPercentSingle"
+        guard device.responds(to: NSSelectorFromString(key)),
+              let percent = (device.value(forKey: key) as? NSNumber)?.intValue else { return nil }
+        return Battery.level(percent)
     }
 
     private func currentSessions() -> [ClaudeStatus] {
@@ -157,6 +180,7 @@ final class Watcher: ObservableObject {
             refusals = 0
             quietUntil = Date().addingTimeInterval(frames.count > 1 ? pauseAfterAnimation : pauseAfterImage)
             connection = .connected(device: sender.device.name ?? "MiniToo")
+            updateBattery(of: sender.device)
             log("Showing \(frames.count == 1 ? "" : "\(frames.count) frames, \(payload.count) bytes: ")" + (sessions.isEmpty ? "no sessions" : sessions.map { "\(StatusScreen.title(for: $0.state)) (\($0.project))" }.joined(separator: ", ")))
             return true
         } catch {
@@ -205,11 +229,12 @@ final class Watcher: ObservableObject {
 extension Watcher {
     /// A watcher with fixed content that never connects or reads session files: for screenshots of
     /// the menu bar window in the README.
-    static func snapshot(connection: Connection, sessions: [ClaudeStatus], lastUpdate: Date?) -> Watcher {
+    static func snapshot(connection: Connection, sessions: [ClaudeStatus], lastUpdate: Date?, batteryPercent: Int? = nil) -> Watcher {
         let watcher = Watcher(store: SessionStore(directory: URL(fileURLWithPath: "/dev/null")), address: nil)
         watcher.connection = connection
         watcher.sessions = sessions
         watcher.lastUpdate = lastUpdate
+        watcher.batteryPercent = batteryPercent
         return watcher
     }
 }

@@ -319,8 +319,24 @@ struct MenuView: View {
 
     private var device: some View {
         MenuRow(symbol: "display", tint: deviceTint, title: deviceTitle, subtitle: deviceDetail) {
-            Text(deviceState).font(.system(size: 12)).foregroundStyle(.secondary)
+            // Connected shows the battery instead of a label: the blue icon already says it's connected.
+            if case .connected = watcher.connection {
+                if let percent = watcher.batteryPercent { battery(percent) }
+            } else {
+                Text(deviceState).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
         }
+    }
+
+    /// The battery level, like in macOS's Bluetooth menu: an icon and the percentage.
+    private func battery(_ percent: Int) -> some View {
+        HStack(spacing: 4) {
+            Text("\(percent)%").font(.system(size: 12)).monospacedDigit()
+            Image(systemName: Battery.symbol(for: percent)).font(.system(size: 13))
+        }
+        .foregroundStyle(Battery.isLow(percent) ? Color.red : Color.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery \(percent) percent")
     }
 
     private var deviceTint: Color? {
@@ -337,7 +353,7 @@ struct MenuView: View {
 
     private var deviceState: String {
         switch watcher.connection {
-        case .connected: "Connected"
+        case .connected: ""
         case .connecting: "Connecting…"
         case .disconnected: "Not connected"
         }
