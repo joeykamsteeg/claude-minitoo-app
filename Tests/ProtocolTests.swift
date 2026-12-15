@@ -198,5 +198,51 @@ try TextRenderer.writePNG(threeScreen, to: URL(fileURLWithPath: "build/status-th
 try TextRenderer.writePNG(try StatusScreen.render(sessions), to: URL(fileURLWithPath: "build/status-more.png"))
 try TextRenderer.writePNG(try StatusScreen.render([sessions[0]]), to: URL(fileURLWithPath: "build/status-one.png"))
 
+// The hook installer adds one hook per event, keeps other tools' hooks, and removes only its own.
+let hookDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let settingsURL = hookDir.appendingPathComponent(".claude/settings.json")
+let installer = HookInstaller(settingsURL: settingsURL, executablePath: "/Users/me/Applications/claude-minitoo.app/Contents/MacOS/claude-minitoo")
+check(installer.command == "/Users/me/Applications/claude-minitoo.app/Contents/MacOS/claude-minitoo hook", "hook command is the app's program with hook")
+check(HookInstaller(settingsURL: settingsURL, executablePath: "/Apps/My Apps/claude-minitoo").command == "'/Apps/My Apps/claude-minitoo' hook", "a path with spaces is quoted")
+check(try installer.state() == .notInstalled, "no settings file → not installed")
+try installer.install()
+check(try installer.state() == .installed, "install on a missing settings file")
+try FileManager.default.removeItem(at: settingsURL)
+let otherHook: [String: Any] = ["matcher": ".*", "hooks": [["type": "command", "command": "other-tool notify"]]]
+let original: [String: Any] = [
+    "theme": "dark",
+    "hooks": [
+        "Stop": [otherHook],
+        "PostToolUse": [["matcher": "Edit", "hooks": [["type": "command", "command": "formatter"]]]],
+        "Notification": [["hooks": [["type": "command", "command": "'/Users/me/Applications/MiniToo Hello.app/Contents/MacOS/minitoo-hello' hook"]]]],
+    ],
+]
+try JSONSerialization.data(withJSONObject: original).write(to: settingsURL)
+check(try installer.state() == .outdated, "a hook of the old app → outdated")
+try installer.install()
+try installer.install()
+func savedSettings() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: settingsURL)) as! [String: Any] }
+var saved = try savedSettings()
+var savedHooks = saved["hooks"] as! [String: Any]
+func hookCommands(_ event: String) -> [String] {
+    (savedHooks[event] as? [[String: Any]] ?? []).flatMap { ($0["hooks"] as! [[String: Any]]).map { $0["command"] as! String } }
+}
+check(try installer.state() == .installed, "install → installed")
+check(HookInstaller.events.allSatisfy { hookCommands($0).filter(HookInstaller.isOurs) == [installer.command] }, "installing twice leaves one hook per event, and the old app's hook is replaced")
+check(hookCommands("Stop").contains("other-tool notify") && hookCommands("PostToolUse") == ["formatter"] && saved["theme"] as? String == "dark", "other hooks and settings stay")
+check((savedHooks["PreToolUse"] as! [[String: Any]]).last?["matcher"] as? String == ".*" && (savedHooks["SessionStart"] as! [[String: Any]]).last?["matcher"] == nil, "matcher only for tool and notification events")
+check(FileManager.default.fileExists(atPath: settingsURL.path + ".claude-minitoo-backup"), "the previous settings are backed up")
+try installer.uninstall()
+saved = try savedSettings()
+savedHooks = saved["hooks"] as! [String: Any]
+check(try installer.state() == .notInstalled, "uninstall → not installed")
+check(hookCommands("Stop") == ["other-tool notify"] && hookCommands("PostToolUse") == ["formatter"] && savedHooks["SessionStart"] == nil, "uninstall removes only claude-minitoo hooks")
+try Data("[1, 2]".utf8).write(to: settingsURL)
+do {
+    try installer.install()
+    check(false, "settings that aren't a JSON object are left alone")
+} catch { check(try Data(contentsOf: settingsURL) == Data("[1, 2]".utf8), "settings that aren't a JSON object are left alone") }
+try? FileManager.default.removeItem(at: hookDir)
+
 print(failures == 0 ? "\nAll tests passed." : "\n\(failures) test(s) failed.")
 exit(failures == 0 ? 0 : 1)

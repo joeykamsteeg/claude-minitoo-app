@@ -1,13 +1,30 @@
+import Combine
 import Foundation
 
-/// Keeps the MiniToo in sync with the session files that the Claude Code hooks write.
-/// Runs until stopped; reconnects when the MiniToo goes away and comes back.
-final class Watcher {
+/// Keeps the MiniToo in sync with the session files that the Claude Code hooks write, and publishes
+/// what it is doing for the menu bar window. Reconnects when the MiniToo goes away and comes back.
+/// Runs on the main run loop: the Bluetooth callbacks arrive there too.
+final class Watcher: ObservableObject {
+    enum Connection: Equatable {
+        case connecting
+        case connected(device: String)
+        case disconnected(reason: String)
+    }
+
+    @Published private(set) var connection = Connection.connecting
+    @Published private(set) var sessions: [ClaudeStatus] = []
+    @Published private(set) var lastUpdate: Date?
+
     private let store: SessionStore
     private let address: String?
     private var sender: BluetoothSender?
     private var lastSentImage: Data?
     private var retryAfter = Date.distantPast
+    private var timer: Timer?
+    private var pendingSince: Date?
+    private var lastSignature: [String]?
+    private var lastRefresh = Date()
+    private var lastLinkCheck = Date()
 
     /// Wait until the status has been quiet this long, so a burst of tool calls sends one image.
     private let settleTime: TimeInterval = 0.4
@@ -15,31 +32,53 @@ final class Watcher {
     private let retryDelay: TimeInterval = 10
     /// Redraw now and then even without changes, so sessions that went stale drop off the screen.
     private let refreshInterval: TimeInterval = 60
+    /// How often to check that the MiniToo is still there while nothing is being sent.
+    private let linkCheckInterval: TimeInterval = 5
 
     init(store: SessionStore = .standard, address: String?) {
         self.store = store
         self.address = address
     }
 
-    func run() -> Never {
+    func start() {
         log("Watching \(store.directory.path)")
-        var pendingSince: Date?
-        var lastSignature: [String]?
-        var lastRefresh = Date()
-        while true {
-            // Running the run loop also delivers the Bluetooth callbacks.
-            RunLoop.current.run(until: Date().addingTimeInterval(pollInterval))
+        sessions = currentSessions()
+        timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in self?.tick() }
+    }
 
-            let signature = store.signature()
-            if signature != lastSignature || Date().timeIntervalSince(lastRefresh) >= refreshInterval {
-                lastSignature = signature
-                lastRefresh = Date()
-                pendingSince = Date()
-            }
-            let settled = pendingSince.map { Date().timeIntervalSince($0) >= settleTime } ?? (lastSentImage == nil)
-            guard settled, Date() >= retryAfter else { continue }
-            if show(currentSessions()) { pendingSince = nil }
+    /// Sends the screen again right away, also when it did not change; reconnects if needed.
+    func refresh() {
+        log("Refresh requested")
+        lastSentImage = nil
+        retryAfter = .distantPast
+        pendingSince = .distantPast
+    }
+
+    private func tick() {
+        let signature = store.signature()
+        if signature != lastSignature || Date().timeIntervalSince(lastRefresh) >= refreshInterval {
+            lastSignature = signature
+            lastRefresh = Date()
+            pendingSince = Date()
         }
+        checkLink()
+        let settled = pendingSince.map { Date().timeIntervalSince($0) >= settleTime } ?? (lastSentImage == nil)
+        guard settled, Date() >= retryAfter else { return }
+        sessions = currentSessions()
+        if show(sessions) { pendingSince = nil }
+    }
+
+    /// Notices a MiniToo that was switched off or went out of range while the screen stayed the same,
+    /// so the next tick reconnects and sends the screen again.
+    private func checkLink() {
+        guard Date().timeIntervalSince(lastLinkCheck) >= linkCheckInterval, let sender else { return }
+        lastLinkCheck = Date()
+        guard !sender.device.isConnected() else { return }
+        log("Lost the connection to the MiniToo.")
+        sender.close()
+        self.sender = nil
+        lastSentImage = nil
+        connection = .disconnected(reason: "The MiniToo is off or out of range.")
     }
 
     private func currentSessions() -> [ClaudeStatus] {
@@ -58,19 +97,37 @@ final class Watcher {
                 throw WatchError.notAccepted
             }
             lastSentImage = image
+            lastUpdate = Date()
+            connection = .connected(device: sender.device.name ?? "MiniToo")
             log("Showing " + (sessions.isEmpty ? "no sessions" : sessions.map { "\(StatusScreen.title(for: $0.state)) (\($0.project))" }.joined(separator: ", ")))
             return true
         } catch {
             log("Could not update the MiniToo: \(error). Trying again in \(Int(retryDelay)) s.")
             sender?.close()
             sender = nil
+            connection = .disconnected(reason: Self.reason(for: error))
             retryAfter = Date().addingTimeInterval(retryDelay)
             return false
         }
     }
 
+    /// A short explanation for the menu bar window; the log keeps the full error.
+    static func reason(for error: Error) -> String {
+        switch error {
+        case BluetoothSender.SendError.noPairedMiniToo, BluetoothSender.SendError.deviceNotFound:
+            "No paired MiniToo. Pair it in System Settings → Bluetooth."
+        case BluetoothSender.SendError.openFailed:
+            "Can't reach the MiniToo. Is it on, nearby and not connected to your phone?"
+        case WatchError.notAccepted:
+            "The MiniToo didn't accept the image."
+        default:
+            "\(error)"
+        }
+    }
+
     private func connectedSender() throws -> BluetoothSender {
         if let sender { return sender }
+        connection = .connecting
         let device = try BluetoothSender.findDevice(address: address)
         log("Connecting to \(device.name ?? "MiniToo") (\(device.addressString ?? "?"))")
         let sender = BluetoothSender(device: device)

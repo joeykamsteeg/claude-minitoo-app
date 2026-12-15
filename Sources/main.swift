@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 let usage = """
 Usage: claude-minitoo [watch] [--address XX:XX:XX:XX:XX:XX]
@@ -6,7 +6,7 @@ Usage: claude-minitoo [watch] [--address XX:XX:XX:XX:XX:XX]
 
 Shows your Claude Code sessions on a Divoom MiniToo over Bluetooth.
 
-watch  Keeps the MiniToo in sync with your sessions (the default).
+watch  Keeps the MiniToo in sync with your sessions, with a menu bar icon (the default).
 hook   For Claude Code hooks: reads the event on stdin and saves that session's status.
 
 Options:
@@ -50,14 +50,24 @@ func runHook() -> Never {
     exit(0)
 }
 
+/// Runs the watcher as a menu bar app until the user quits it.
+func runMenuBarApp(address: String?) -> Never {
+    let app = NSApplication.shared
+    let controller = MenuBarController(watcher: Watcher(address: address))
+    app.delegate = controller
+    app.setActivationPolicy(.accessory)
+    app.run()
+    exit(0)
+}
+
 var arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "hook":
     runHook()
 case "watch":
     arguments.removeFirst()
-    Watcher(address: parseAddress(arguments)).run()
+    runMenuBarApp(address: parseAddress(arguments))
 default:
-    // Opening the app without arguments (a double-click) starts the watcher too.
-    Watcher(address: parseAddress(arguments)).run()
+    // Opening the app without arguments (a double-click) starts it too.
+    runMenuBarApp(address: parseAddress(arguments))
 }

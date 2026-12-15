@@ -31,13 +31,27 @@ This builds `build/claude-minitoo.app`, a universal app for Apple silicon and In
 ## Running it
 
 1. Pair the MiniToo in **System Settings → Bluetooth**. If the Divoom app is open on your phone, disconnect your phone first.
-2. Install the app, the hooks and the watcher (see [Installing](#installing)).
+2. Copy the app to your Applications folder and open it: `cp -R build/claude-minitoo.app ~/Applications/ && open ~/Applications/claude-minitoo.app`
+3. The first time, macOS asks whether claude-minitoo may use Bluetooth. Click **Allow**.
+4. Click the claude-minitoo icon in the menu bar and click **Install** next to "Claude Code hooks".
 
-You can also just double-click **claude-minitoo.app**: without arguments it starts the watcher. The first time, macOS asks whether claude-minitoo may use Bluetooth. Click **Allow**.
+That's it: new Claude Code sessions now show up on the MiniToo. To start the app at login, see [Starting at login](#starting-at-login).
+
+### The menu bar window
+
+The app lives in the menu bar; it has no Dock icon. Its window shows:
+
+- **The MiniToo:** connected (green), connecting (orange) or not connected (red), with the reason and when the screen was last updated. The menu bar icon changes with it.
+- **Sessions:** the sessions on the screen, in the same order.
+- **Claude Code hooks:** whether the hooks are installed, with a button to install, update or remove them.
+- **Refresh screen:** sends the screen again right away, and reconnects if needed. Handy when the MiniToo showed something else in between.
+- **Quit:** stops the app. The screen then stays as it was.
+
+Opening the app again while it runs shows this window too.
 
 Why always go through the app instead of running `build/claude-minitoo` directly? macOS grants Bluetooth access per app. If you run the binary directly, macOS asks on behalf of Terminal or your editor instead. That fails, and macOS kills the process straight away. The `hook` command doesn't use Bluetooth, so the hooks can call the binary directly.
 
-To pick a specific MiniToo instead of the first paired one, pass its address: `--args watch --address B1:21:81:B1:F0:84`.
+To pick a specific MiniToo instead of the first paired one, pass its address: `open ~/Applications/claude-minitoo.app --args watch --address B1:21:81:B1:F0:84`.
 
 ## Your Claude Code sessions on the screen
 
@@ -74,36 +88,41 @@ The images above come from the design in Claude Design and are drawn at 3× the 
 ### Under the hood
 
 - **Hooks:** Claude Code runs `claude-minitoo hook` on six events: SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop and SessionEnd. The hook only writes a small file per session to `~/Library/Application Support/claude-minitoo/sessions/` and exits right away, so it doesn't slow Claude down.
-- **Watcher:** `claude-minitoo watch` keeps the Bluetooth connection open. When something changes, it waits 0.4 seconds for things to settle and then sends the new screen. If the MiniToo goes away, it retries every 10 seconds.
+- **Watcher:** the app keeps the Bluetooth connection open. When something changes, it waits 0.4 seconds for things to settle and then sends the new screen. Every 5 seconds it checks that the MiniToo is still there. If it's gone, the app retries every 10 seconds.
 
-### Installing
+### What the Install button does
 
-1. Copy the app: `cp -R build/claude-minitoo.app ~/Applications/`
-2. In `~/.claude/settings.json`, add this hook to each of the six events above. For PreToolUse and Notification, also set `"matcher": ".*"`.
+It adds this hook to each of the six events above in `~/.claude/settings.json`, with `"matcher": ".*"` for PreToolUse and Notification:
 
-   ```json
-   { "type": "command", "command": "/Users/<you>/Applications/claude-minitoo.app/Contents/MacOS/claude-minitoo hook", "timeout": 5 }
-   ```
+```json
+{ "type": "command", "command": "/Users/<you>/Applications/claude-minitoo.app/Contents/MacOS/claude-minitoo hook", "timeout": 5 }
+```
 
-3. Start the watcher at login with a LaunchAgent: `~/Library/LaunchAgents/io.github.joeykamsteeg.claude-minitoo.plist`. It runs `open -W -g ~/Applications/claude-minitoo.app --args watch`, with RunAtLoad and KeepAlive on. Load it with:
+Your other settings and other tools' hooks stay as they are. Before writing, the app saves a copy of the old file as `settings.json.claude-minitoo-backup`. The file is written back with its keys sorted, so the order of the lines can change. **Remove** takes out only the claude-minitoo hooks. If you move the app, the window says the hooks are for an older copy; click **Update**.
 
-   ```bash
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.joeykamsteeg.claude-minitoo.plist
-   ```
+### Starting at login
 
-The watcher logs to `~/Library/Logs/claude-minitoo.log`.
+Use a LaunchAgent: `~/Library/LaunchAgents/io.github.joeykamsteeg.claude-minitoo.plist`. It runs `/usr/bin/open -W -g ~/Applications/claude-minitoo.app --args watch` with RunAtLoad on. Leave KeepAlive off, or the app comes back after you quit it. Load it with:
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.joeykamsteeg.claude-minitoo.plist
+```
+
+The app logs to `~/Library/Logs/claude-minitoo.log` when started this way (pass `--stdout` and `--stderr` to `open` in the LaunchAgent).
 
 ### Stopping
+
+Click **Quit** in the menu bar window. To stop it starting at login:
 
 ```bash
 launchctl bootout gui/$(id -u)/io.github.joeykamsteeg.claude-minitoo
 ```
 
-To turn it off completely, also remove the six `claude-minitoo hook` entries from `~/.claude/settings.json`.
+To turn it off completely, also click **Remove** next to "Claude Code hooks" before you quit.
 
 ## Using it on another Mac
 
-Copy `claude-minitoo.app` to the other Mac, for example with AirDrop or a USB stick. Pair the MiniToo there and follow [Installing](#installing) from step 2. No need to build anything.
+Copy `claude-minitoo.app` to the other Mac, for example with AirDrop or a USB stick. Pair the MiniToo there and follow [Running it](#running-it) from step 2. No need to build anything.
 
 If macOS blocks the app because it came from the internet or AirDrop, remove the quarantine flag:
 
@@ -122,7 +141,8 @@ Among other things, the tests check:
 - that the packets for the MiniToo are built correctly, compared with captures from the Android app;
 - that the JPEG is right (160×128, baseline);
 - that hook events turn into the right state, with the right repository name;
-- that sessions are stored correctly and end up on the screen in the right order.
+- that sessions are stored correctly and end up on the screen in the right order;
+- that installing and removing the hooks only touches claude-minitoo's own hooks.
 
 You don't need a MiniToo to run them.
 
