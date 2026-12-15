@@ -33,17 +33,21 @@ This builds `build/claude-minitoo.app`, a universal app for Apple silicon and In
 1. Pair the MiniToo in **System Settings → Bluetooth**. If the Divoom app is open on your phone, disconnect your phone first.
 2. Copy the app to your Applications folder and open it: `cp -R build/claude-minitoo.app ~/Applications/ && open ~/Applications/claude-minitoo.app`
 3. The first time, macOS asks whether claude-minitoo may use Bluetooth. Click **Allow**.
-4. Click the claude-minitoo icon in the menu bar and turn on the switch at the top. That installs the Claude Code hooks.
+4. Click the claude-minitoo icon in the menu bar and turn on **Hooks** under "Claude Code". That installs the Claude Code hooks.
 
 That's it: new Claude Code sessions now show up on the MiniToo. To start the app at login, see [Starting at login](#starting-at-login).
 
 ### The menu bar window
 
-The app lives in the menu bar; it has no Dock icon. Its window looks like macOS's own Wi-Fi menu and shows:
+The app lives in the menu bar; it has no Dock icon. Its window looks like macOS's own Wi-Fi menu.
 
-- **The switch at the top:** the Claude Code hooks. On installs them (or updates them for this copy of the app), off removes them.
+<img src="docs/screenshots/menu-bar-window.png" width="320" alt="The menu bar window: the connected MiniToo, three sessions, the Claude Code hooks switch, and the Refresh, Clear and Quit commands">
+
+It shows:
+
 - **MiniToo:** connected, connecting or not connected, with the reason and when the screen was last updated. The menu bar icon changes with it.
 - **Sessions:** the sessions on the screen, in the same order. Hover over a session and click ⓧ (or right-click it) to take it off the screen.
+- **Claude Code → Hooks:** whether the Claude Code hooks are installed. Turning the switch on installs them (or updates them for this copy of the app); turning it off removes them.
 - **Refresh Screen:** sends the screen again right away, and reconnects if needed. Handy when the MiniToo showed something else in between.
 - **Clear All Sessions:** takes every session off the screen. A session that is still running comes back with its next event, for example when you send it a prompt.
 - **Quit claude-minitoo:** stops the app. The screen then stays as it was.
@@ -119,7 +123,7 @@ Click **Quit claude-minitoo** in the menu bar window. To stop it starting at log
 launchctl bootout gui/$(id -u)/io.github.joeykamsteeg.claude-minitoo
 ```
 
-To turn it off completely, also turn off the hooks switch before you quit.
+To turn it off completely, also turn off **Hooks** before you quit.
 
 ## Using it on another Mac
 
@@ -146,6 +150,8 @@ Among other things, the tests check:
 - that installing and removing the hooks only touches claude-minitoo's own hooks.
 
 You don't need a MiniToo to run them.
+
+To render the screenshot of the menu bar window again, run `./screenshot.sh`.
 
 ## Troubleshooting
 

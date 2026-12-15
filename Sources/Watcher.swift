@@ -162,3 +162,15 @@ final class Watcher: ObservableObject {
         var description: String { "the MiniToo did not accept the image" }
     }
 }
+
+extension Watcher {
+    /// A watcher with fixed content that never connects or reads session files: for screenshots of
+    /// the menu bar window in the README.
+    static func snapshot(connection: Connection, sessions: [ClaudeStatus], lastUpdate: Date?) -> Watcher {
+        let watcher = Watcher(store: SessionStore(directory: URL(fileURLWithPath: "/dev/null")), address: nil)
+        watcher.connection = connection
+        watcher.sessions = sessions
+        watcher.lastUpdate = lastUpdate
+        return watcher
+    }
+}
