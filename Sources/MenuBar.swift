@@ -248,18 +248,11 @@ struct MenuView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("claude-minitoo").font(.system(size: 13, weight: .bold))
-                Spacer()
-                Toggle("", isOn: hooksBinding)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .help("Claude Code hooks")
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 6)
-            hookNote
+            Text("claude-minitoo")
+                .font(.system(size: 13, weight: .bold))
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 2)
 
             separator
             section("MiniToo")
@@ -267,6 +260,9 @@ struct MenuView: View {
             separator
             section("Sessions")
             sessions
+            separator
+            section("Claude Code")
+            hookRow
             separator
             MenuCommand("Refresh Screen") { watcher.refresh() }
             MenuCommand("Clear All Sessions", enabled: !watcher.sessions.isEmpty) { watcher.clearSessions() }
@@ -286,19 +282,35 @@ struct MenuView: View {
         )
     }
 
-    @ViewBuilder private var hookNote: some View {
-        let text: String? = switch hooks.state {
-        case .installed: nil
-        case .outdated: "Claude Code hooks point to an older copy of the app. Turn them on to update."
-        case .notInstalled: "Claude Code hooks are off. Turn them on to follow your sessions."
+    /// The hooks that tell the app what each session is doing, with a switch to install or remove them.
+    private var hookRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MenuRow(
+                symbol: "link",
+                tint: hooks.state == .installed ? Color(cgColor: StatusScreen.background(for: .working)) : nil,
+                title: "Hooks",
+                subtitle: hookDetail
+            ) {
+                Toggle("Hooks", isOn: hooksBinding)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.small)
+            }
+            if let problem = hooks.problem {
+                Text(problem)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+            }
         }
-        if let message = hooks.problem ?? text {
-            Text(message)
-                .font(.system(size: 11))
-                .foregroundStyle(hooks.problem == nil ? Color.secondary : Color.red)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
+    }
+
+    private var hookDetail: String {
+        switch hooks.state {
+        case .installed: "Installed in ~/.claude/settings.json"
+        case .outdated: "Set up for an older copy of the app. Turn on to update."
+        case .notInstalled: "Not installed. Turn on so the screen follows your sessions."
         }
     }
 
