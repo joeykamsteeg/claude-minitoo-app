@@ -195,7 +195,7 @@ let iconScreen = try StatusScreen.render([session("1", .waiting, minutesAgo: 0),
 let iconSizes = (0..<3).map { inkBox(iconScreen, row: $0) }
 check(iconSizes.allSatisfy { max($0.width, $0.height) >= 13 && max($0.width, $0.height) <= 17 }, "all icons are about the same size: \(iconSizes)")
 check(StatusScreen.icon(for: .ready) == nil && StatusScreen.icon(for: .ended) == nil, "ready and off have no icon")
-check(StatusScreen.icon(for: .working) == nil, "working has no symbol: it gets the loading spinner")
+check(StatusScreen.icon(for: .working) != nil, "working has an icon: circular arrows")
 
 // The MiniToo always gets one still image, also with a working session: animations left it stuck.
 check(try StatusScreen.frames(for: [session("1", .working, minutesAgo: 0), session("2", .done, minutesAgo: 0)]).count == 1, "a working session → one still image")

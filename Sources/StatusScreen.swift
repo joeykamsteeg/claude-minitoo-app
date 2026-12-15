@@ -43,15 +43,14 @@ enum StatusScreen {
     /// How long each step of the spinner lasts.
     static let frameDurationMs: UInt16 = 200
 
-    /// The images to send: always one still image, with the spinner standing still for a working session.
+    /// The images to send: always one still image, so a working session gets an icon, not a spinner.
     /// Animations left the MiniToo stuck on its own loading screen, sometimes after minutes, until it was
     /// switched off and on: with 4 frames, and with 2 frames and a 10 s pause after each one too.
     static func frames(for sessions: [ClaudeStatus]) throws -> [CGImage] {
         [try render(sessions)]
     }
 
-    /// `frame` is the step of the loading animation, from 0 to `spinnerFrames` - 1.
-    static func render(_ sessions: [ClaudeStatus], frame: Int = 0) throws -> CGImage {
+    static func render(_ sessions: [ClaudeStatus]) throws -> CGImage {
         let context = try TextRenderer.makeContext()
         let width = CGFloat(MiniTooProtocol.screenWidth)
         context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
@@ -64,7 +63,7 @@ enum StatusScreen {
             case let .session(status):
                 context.setFillColor(background(for: status.state))
                 context.fill(rect)
-                drawSession(status, in: rect, frame: frame, context: context)
+                drawSession(status, in: rect, context: context)
             case let .more(count):
                 context.setFillColor(moreBar)
                 context.fill(rect)
@@ -102,9 +101,9 @@ enum StatusScreen {
     }
 
     /// Project (bold) above the session name on the left, the state on the right, centered in the bar.
-    private static func drawSession(_ status: ClaudeStatus, in bar: CGRect, frame: Int, context: CGContext) {
+    private static func drawSession(_ status: ClaudeStatus, in bar: CGRect, context: CGContext) {
         let icon = icon(for: status.state)
-        let hasIcon = icon != nil || status.state == .working
+        let hasIcon = icon != nil
         let iconX = bar.maxX - padding - (hasIcon ? iconBox : 0)
         let textWidth = iconX - (hasIcon ? 8 : 0) - (bar.minX + padding)
 
@@ -119,39 +118,17 @@ enum StatusScreen {
             baselineTop -= text.height
         }
         let box = CGRect(x: iconX, y: bar.midY - iconBox / 2, width: iconBox, height: iconBox)
-        if status.state == .working {
-            drawSpinner(in: box, frame: frame, context: context)
-        } else if let icon {
+        if let icon {
             draw(icon, fittingIn: box, context: context)
         }
     }
 
-    /// A loading spinner like macOS's own: spokes around a centre, the brightest one moving clockwise.
-    private static func drawSpinner(in box: CGRect, frame: Int, context: CGContext) {
-        let center = CGPoint(x: box.midX, y: box.midY)
-        let outer = box.width / 2
-        context.saveGState()
-        context.setLineCap(.round)
-        context.setLineWidth(2.6)
-        // Each frame moves the bright spoke on by two spokes.
-        for spoke in Spinner.spokes(frame: frame * Spinner.spokeCount / spinnerFrames) {
-            // Core Graphics turns counter-clockwise from the right; the spinner starts at the top.
-            let angle = CGFloat.pi / 2 - spoke.angle
-            let direction = CGPoint(x: cos(angle), y: sin(angle))
-            context.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: spoke.opacity))
-            context.move(to: CGPoint(x: center.x + direction.x * outer * Spinner.innerRadius, y: center.y + direction.y * outer * Spinner.innerRadius))
-            context.addLine(to: CGPoint(x: center.x + direction.x * (outer - 1.1), y: center.y + direction.y * (outer - 1.1)))
-            context.strokePath()
-        }
-        context.restoreGState()
-    }
-
     /// The SF Symbol on the right of the bar, or nil for states without one: the bar color alone shows
-    /// Ready and Off, and Working has the loading spinner.
+    /// Ready and Off.
     static func symbolName(for state: ClaudeStatus.State) -> String? {
         switch state {
         case .waiting: "exclamationmark.triangle"
-        case .working: nil  // drawn as a loading spinner
+        case .working: "arrow.triangle.2.circlepath"  // still: animations left the MiniToo stuck
         case .done: "checkmark"
         case .ready, .ended: nil
         }
@@ -223,7 +200,7 @@ enum StatusScreen {
     }
 }
 
-/// The spokes of the loading spinner, shared by the MiniToo screen and the menu bar window.
+/// The spokes of the loading spinner in the menu bar window.
 enum Spinner {
     static let spokeCount = 8
     /// Where a spoke starts, as a part of the spinner's radius.

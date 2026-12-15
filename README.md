@@ -93,7 +93,7 @@ Each bar shows:
 | State | Color | Icon | When |
 | --- | --- | --- | --- |
 | Your turn | red | ⚠ | Claude is waiting for you, for example for a permission |
-| Working | orange | loader | Claude is busy |
+| Working | orange | ⟳ | Claude is busy |
 | Done | green | ✓ | Claude has finished its reply |
 | Ready | blue | none | the session has just started |
 | Off | near-black | none | there are no sessions |
