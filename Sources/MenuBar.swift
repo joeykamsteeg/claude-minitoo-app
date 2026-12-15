@@ -39,7 +39,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePanel() {
-        if panel?.isVisible == true { panel?.close() } else { showPanel() }
+        guard let panel else { return }
+        if panel.isVisible {
+            panel.close()
+        } else if !panel.justClosedByOutsideClick {
+            showPanel()
+        }
     }
 
     private func showPanel() {
@@ -126,9 +131,16 @@ final class MenuPanel: NSPanel {
         setFrame(NSRect(x: x, y: visible.maxY - size.height, width: size.width, height: size.height), display: true)
         makeKeyAndOrderFront(nil)
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.closedByOutsideClickAt = Date()
             self?.close()
         }
     }
+
+    /// The menu bar draws the icon outside this app, so a click on the icon also counts as a click
+    /// outside the panel: it closes the panel just before the icon's own action runs. That action
+    /// must then not open it again.
+    private var closedByOutsideClickAt = Date.distantPast
+    var justClosedByOutsideClick: Bool { Date().timeIntervalSince(closedByOutsideClickAt) < 0.3 }
 
     override func close() {
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
