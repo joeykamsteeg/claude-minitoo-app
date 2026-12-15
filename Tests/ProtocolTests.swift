@@ -176,12 +176,18 @@ let distinct = cornerColors.indices.allSatisfy { i in
 }
 check(distinct, "each state has a clearly different bar color")
 // Your turn, Working and Done get a white icon on the right instead of the state text.
-for state in [ClaudeStatus.State.waiting, .working, .done] {
+for state in [ClaudeStatus.State.waiting, .done] {
     check(StatusScreen.icon(for: state) != nil, "\(state) has an icon (\(StatusScreen.symbolName(for: state) ?? "none"))")
 }
+/// The bounds of everything drawn on the right of a bar: pixels that clearly differ from the bar's color.
 func inkBox(_ image: CGImage, row: Int) -> (width: Int, height: Int) {
     let top = row * 43, ys = (top..<top + 42), xs = (130..<160)
-    let ink = ys.flatMap { y in xs.compactMap { x -> (Int, Int)? in let p = pixel(image, x, y); return p.r > 230 && p.g > 230 && p.b > 230 ? (x, y) : nil } }
+    let bar = pixel(image, 2, top + 2)
+    let ink = ys.flatMap { y in xs.compactMap { x -> (Int, Int)? in
+        let p = pixel(image, x, y)
+        let difference = abs(Int(p.r) - Int(bar.r)) + abs(Int(p.g) - Int(bar.g)) + abs(Int(p.b) - Int(bar.b))
+        return difference > 60 ? (x, y) : nil
+    } }
     guard let minX = ink.map(\.0).min(), let maxX = ink.map(\.0).max(), let minY = ink.map(\.1).min(), let maxY = ink.map(\.1).max() else { return (0, 0) }
     return (maxX - minX + 1, maxY - minY + 1)
 }
@@ -189,6 +195,19 @@ let iconScreen = try StatusScreen.render([session("1", .waiting, minutesAgo: 0),
 let iconSizes = (0..<3).map { inkBox(iconScreen, row: $0) }
 check(iconSizes.allSatisfy { max($0.width, $0.height) >= 13 && max($0.width, $0.height) <= 17 }, "all icons are about the same size: \(iconSizes)")
 check(StatusScreen.icon(for: .ready) == nil && StatusScreen.icon(for: .ended) == nil, "ready and off have no icon")
+check(StatusScreen.icon(for: .working) == nil, "working has no symbol: it gets the loading spinner")
+
+// A working session makes the screen an animation of the spinner; without one it is a single image.
+let workingFrames = try StatusScreen.frames(for: [session("1", .working, minutesAgo: 0), session("2", .done, minutesAgo: 0)])
+check(workingFrames.count == StatusScreen.spinnerFrames, "a working session → \(StatusScreen.spinnerFrames) animation frames")
+let frameData = try workingFrames.map { try TextRenderer.jpegData(of: $0) }
+check(Set(frameData).count == frameData.count, "every animation frame is different")
+check(try StatusScreen.frames(for: [session("1", .done, minutesAgo: 0), session("2", .waiting, minutesAgo: 0)]).count == 1, "no working session → one image")
+check(try StatusScreen.frames(for: (1...5).map { session("\($0)", $0 == 5 ? .working : .done, minutesAgo: Double($0)) }).count == 1, "a working session that doesn't fit on the screen doesn't animate it")
+check(Spinner.spokes(frame: 3).max { $0.opacity < $1.opacity }?.angle == Spinner.spokes(frame: 0)[3].angle, "the brightest spoke moves one step per frame")
+let animated = try MiniTooProtocol.fullScreenPayload(jpegFrames: frameData, speedMs: StatusScreen.frameDurationMs)
+check(animated[1] == UInt8(StatusScreen.spinnerFrames) && animated.count < 120_000, "the animation fits in one transfer (\(animated.count) bytes)")
+
 let plainBar = try StatusScreen.render([session("i", .ready, minutesAgo: 0)])
 let iconBar = try StatusScreen.render([session("i", .done, minutesAgo: 0)])
 func whitePixels(_ image: CGImage, x: ClosedRange<Int>) -> Int {

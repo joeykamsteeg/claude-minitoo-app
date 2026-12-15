@@ -385,7 +385,8 @@ struct MenuView: View {
 /// A row with a round icon, like the networks in the Wi-Fi menu. A tint fills the circle; without one
 /// the circle is grey.
 private struct MenuRow<Trailing: View>: View {
-    let symbol: String
+    /// nil shows the loading spinner.
+    let symbol: String?
     let tint: Color?
     let title: String
     let subtitle: String?
@@ -395,9 +396,13 @@ private struct MenuRow<Trailing: View>: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle().fill(tint ?? Color.primary.opacity(0.12))
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tint == nil ? Color.primary : Color.white)
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint == nil ? Color.primary : Color.white)
+                } else {
+                    SpinnerView().frame(width: 14, height: 14)
+                }
             }
             .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
@@ -422,7 +427,7 @@ private struct SessionRow: View {
 
     var body: some View {
         MenuRow(
-            symbol: StatusScreen.symbolName(for: session.state) ?? "circle.fill",
+            symbol: session.state == .working ? nil : StatusScreen.symbolName(for: session.state) ?? "circle.fill",
             tint: Color(cgColor: StatusScreen.background(for: session.state)),
             title: session.project,
             subtitle: session.sessionName
@@ -442,6 +447,27 @@ private struct SessionRow: View {
         .contentShape(Rectangle())
         .onHover { hover.active = $0 }
         .contextMenu { Button("Remove Session", action: remove) }
+    }
+}
+
+/// The loading spinner of a working session, turning like the one on the MiniToo.
+private struct SpinnerView: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: Double(StatusScreen.frameDurationMs) / 1000)) { timeline in
+            let step = Int(timeline.date.timeIntervalSinceReferenceDate * 1000 / Double(StatusScreen.frameDurationMs))
+            Canvas { context, size in
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let outer = min(size.width, size.height) / 2
+                for spoke in Spinner.spokes(frame: step % Spinner.spokeCount) {
+                    // SwiftUI's y axis points down: clockwise from the top is (sin, -cos).
+                    let direction = CGPoint(x: sin(spoke.angle), y: -cos(spoke.angle))
+                    var path = Path()
+                    path.move(to: CGPoint(x: center.x + direction.x * outer * Spinner.innerRadius, y: center.y + direction.y * outer * Spinner.innerRadius))
+                    path.addLine(to: CGPoint(x: center.x + direction.x * (outer - 1), y: center.y + direction.y * (outer - 1)))
+                    context.stroke(path, with: .color(.white.opacity(spoke.opacity)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                }
+            }
+        }
     }
 }
 

@@ -38,7 +38,19 @@ enum StatusScreen {
         return bars + Array(repeating: .empty, count: count - bars.count)
     }
 
-    static func render(_ sessions: [ClaudeStatus]) throws -> CGImage {
+    /// Frames of the loading animation for a working session; 8 steps of 45° make a seamless loop.
+    static let spinnerFrames = 8
+    /// How long the MiniToo shows each frame.
+    static let frameDurationMs: UInt16 = 100
+
+    /// The images to send: an animation when a working session is on the screen, else one image.
+    static func frames(for sessions: [ClaudeStatus]) throws -> [CGImage] {
+        let animated = bars(for: sessions).contains { if case let .session(status) = $0 { status.state == .working } else { false } }
+        return try (0 ..< (animated ? spinnerFrames : 1)).map { try render(sessions, frame: $0) }
+    }
+
+    /// `frame` is the step of the loading animation, from 0 to `spinnerFrames` - 1.
+    static func render(_ sessions: [ClaudeStatus], frame: Int = 0) throws -> CGImage {
         let context = try TextRenderer.makeContext()
         let width = CGFloat(MiniTooProtocol.screenWidth)
         context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
@@ -51,7 +63,7 @@ enum StatusScreen {
             case let .session(status):
                 context.setFillColor(background(for: status.state))
                 context.fill(rect)
-                drawSession(status, in: rect, context: context)
+                drawSession(status, in: rect, frame: frame, context: context)
             case let .more(count):
                 context.setFillColor(moreBar)
                 context.fill(rect)
@@ -89,10 +101,11 @@ enum StatusScreen {
     }
 
     /// Project (bold) above the session name on the left, the state on the right, centered in the bar.
-    private static func drawSession(_ status: ClaudeStatus, in bar: CGRect, context: CGContext) {
+    private static func drawSession(_ status: ClaudeStatus, in bar: CGRect, frame: Int, context: CGContext) {
         let icon = icon(for: status.state)
-        let iconX = bar.maxX - padding - (icon == nil ? 0 : iconBox)
-        let textWidth = iconX - (icon == nil ? 0 : 8) - (bar.minX + padding)
+        let hasIcon = icon != nil || status.state == .working
+        let iconX = bar.maxX - padding - (hasIcon ? iconBox : 0)
+        let textWidth = iconX - (hasIcon ? 8 : 0) - (bar.minX + padding)
 
         var lines = [line(status.project, bold: true, size: 12, color: white, maxWidth: textWidth)]
         if let name = status.sessionName, !name.isEmpty {
@@ -104,25 +117,46 @@ enum StatusScreen {
             CTLineDraw(text.ctLine, context)
             baselineTop -= text.height
         }
-        if let icon {
-            // A diagonal shape covers less of its square, so it is drawn a bit larger to look the same size.
-            let side = status.state == .working ? iconBox + 3 : iconBox
-            draw(icon, fittingIn: CGRect(x: iconX + iconBox - side, y: bar.midY - side / 2, width: side, height: side), context: context)
+        let box = CGRect(x: iconX, y: bar.midY - iconBox / 2, width: iconBox, height: iconBox)
+        if status.state == .working {
+            drawSpinner(in: box, frame: frame, context: context)
+        } else if let icon {
+            draw(icon, fittingIn: box, context: context)
         }
     }
 
-    /// The SF Symbol on the right of the bar, or nil for states without one: the bar color alone shows those.
+    /// A loading spinner like macOS's own: spokes around a centre, the brightest one moving clockwise.
+    private static func drawSpinner(in box: CGRect, frame: Int, context: CGContext) {
+        let center = CGPoint(x: box.midX, y: box.midY)
+        let outer = box.width / 2
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineWidth(2.6)
+        for spoke in Spinner.spokes(frame: frame) {
+            // Core Graphics turns counter-clockwise from the right; the spinner starts at the top.
+            let angle = CGFloat.pi / 2 - spoke.angle
+            let direction = CGPoint(x: cos(angle), y: sin(angle))
+            context.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: spoke.opacity))
+            context.move(to: CGPoint(x: center.x + direction.x * outer * Spinner.innerRadius, y: center.y + direction.y * outer * Spinner.innerRadius))
+            context.addLine(to: CGPoint(x: center.x + direction.x * (outer - 1.1), y: center.y + direction.y * (outer - 1.1)))
+            context.strokePath()
+        }
+        context.restoreGState()
+    }
+
+    /// The SF Symbol on the right of the bar, or nil for states without one: the bar color alone shows
+    /// Ready and Off, and Working has the loading spinner.
     static func symbolName(for state: ClaudeStatus.State) -> String? {
         switch state {
         case .waiting: "exclamationmark.triangle"
-        case .working: "hammer.fill"
+        case .working: nil  // drawn as a loading spinner
         case .done: "checkmark"
         case .ready, .ended: nil
         }
     }
 
     /// The state's symbol in plain white, cropped to its drawn shape: SF Symbols carry uneven empty
-    /// margins, so without cropping a checkmark looks smaller than a hammer in the same box.
+    /// margins, so without cropping a checkmark looks smaller than a warning sign in the same box.
     static func icon(for state: ClaudeStatus.State) -> CGImage? {
         guard let name = symbolName(for: state),
               let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
@@ -151,7 +185,7 @@ enum StatusScreen {
         return image.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
     }
 
-    /// Every icon fits the same square, so a wide hammer and a tall warning sign look the same size.
+    /// Every icon fits the same square, so a wide warning sign and a narrow checkmark look the same size.
     static let iconBox: CGFloat = 15
 
     /// Draws the image as large as fits in the box, keeping its shape, centered.
@@ -184,5 +218,26 @@ enum StatusScreen {
         var ascent: CGFloat = 0, descent: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(ctLine, &ascent, &descent, nil))
         return Line(ctLine: ctLine, width: width, ascent: ascent, descent: descent)
+    }
+}
+
+/// The spokes of the loading spinner, shared by the MiniToo screen and the menu bar window.
+enum Spinner {
+    static let spokeCount = 8
+    /// Where a spoke starts, as a part of the spinner's radius.
+    static let innerRadius: CGFloat = 0.45
+
+    struct Spoke {
+        /// Clockwise from the top, in radians.
+        let angle: CGFloat
+        let opacity: CGFloat
+    }
+
+    /// The spokes at one step of the animation: the brightest at step `frame`, fading behind it.
+    static func spokes(frame: Int) -> [Spoke] {
+        (0 ..< spokeCount).map { index in
+            let behind = ((frame - index) % spokeCount + spokeCount) % spokeCount
+            return Spoke(angle: CGFloat(index) * 2 * .pi / CGFloat(spokeCount), opacity: max(0.3, 1 - CGFloat(behind) * 0.1))
+        }
     }
 }

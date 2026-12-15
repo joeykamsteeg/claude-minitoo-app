@@ -110,9 +110,11 @@ final class Watcher: ObservableObject {
     /// Returns false when sending failed and should be tried again later.
     private func show(_ sessions: [ClaudeStatus]) -> Bool {
         do {
-            let image = try TextRenderer.jpegData(of: StatusScreen.render(sessions))
+            let frames = try StatusScreen.frames(for: sessions).map { try TextRenderer.jpegData(of: $0) }
+            let image = frames.reduce(Data(), +)
             guard image != lastSentImage else { return true }
-            let packets = MiniTooProtocol.packets(for: try MiniTooProtocol.fullScreenPayload(jpegFrames: [image]))
+            let payload = try MiniTooProtocol.fullScreenPayload(jpegFrames: frames, speedMs: StatusScreen.frameDurationMs)
+            let packets = MiniTooProtocol.packets(for: payload)
             let sender = try connectedSender()
             let result = try sender.send(packets)
             guard result.sawRequest || result.sawAck else {
@@ -121,7 +123,7 @@ final class Watcher: ObservableObject {
             lastSentImage = image
             lastUpdate = Date()
             connection = .connected(device: sender.device.name ?? "MiniToo")
-            log("Showing " + (sessions.isEmpty ? "no sessions" : sessions.map { "\(StatusScreen.title(for: $0.state)) (\($0.project))" }.joined(separator: ", ")))
+            log("Showing \(frames.count == 1 ? "" : "\(frames.count) frames, \(payload.count) bytes: ")" + (sessions.isEmpty ? "no sessions" : sessions.map { "\(StatusScreen.title(for: $0.state)) (\($0.project))" }.joined(separator: ", ")))
             return true
         } catch {
             log("Could not update the MiniToo: \(error). Trying again in \(Int(retryDelay)) s.")
