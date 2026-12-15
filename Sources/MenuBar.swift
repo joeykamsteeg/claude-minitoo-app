@@ -257,6 +257,7 @@ struct MenuView: View {
             separator
             section("MiniToo")
             device
+            soundRow
             separator
             section("Sessions")
             sessions
@@ -348,6 +349,21 @@ struct MenuView: View {
             watcher.lastUpdate.map { "Updated at \($0.formatted(date: .omitted, time: .shortened))" }
         case .connecting: nil
         case let .disconnected(reason): reason
+        }
+    }
+
+    /// Sounds when a session finishes or needs you, played on the MiniToo's speaker.
+    private var soundRow: some View {
+        MenuRow(
+            symbol: watcher.soundsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+            tint: watcher.soundsEnabled ? .accentColor : nil,
+            title: "Sounds",
+            subtitle: "On Done and Your turn"
+        ) {
+            Toggle("Sounds", isOn: $watcher.soundsEnabled)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.small)
         }
     }
 

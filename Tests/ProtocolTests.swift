@@ -223,6 +223,16 @@ try TextRenderer.writePNG(threeScreen, to: URL(fileURLWithPath: "build/status-th
 try TextRenderer.writePNG(try StatusScreen.render(sessions), to: URL(fileURLWithPath: "build/status-more.png"))
 try TextRenderer.writePNG(try StatusScreen.render([sessions[0]]), to: URL(fileURLWithPath: "build/status-one.png"))
 
+// Sounds: one when a known session finishes, one when it needs you; nothing for new or unchanged sessions.
+func states(_ pairs: [(String, ClaudeStatus.State)]) -> [String: ClaudeStatus.State] { Dictionary(uniqueKeysWithValues: pairs) }
+check(SoundCue.cue(previous: states([("a", .working)]), current: [session("a", .done, minutesAgo: 0)]) == .done, "working → done plays the done sound")
+check(SoundCue.cue(previous: states([("a", .working)]), current: [session("a", .waiting, minutesAgo: 0)]) == .yourTurn, "working → waiting plays the your-turn sound")
+check(SoundCue.cue(previous: states([("a", .done)]), current: [session("a", .waiting, minutesAgo: 0)]) == nil, "the idle reminder after done stays quiet")
+check(SoundCue.cue(previous: [:], current: [session("a", .done, minutesAgo: 0)]) == nil, "a session seen for the first time stays quiet")
+check(SoundCue.cue(previous: states([("a", .done)]), current: [session("a", .done, minutesAgo: 0)]) == nil, "no change, no sound")
+check(SoundCue.cue(previous: states([("a", .ready)]), current: [session("a", .working, minutesAgo: 0)]) == nil, "starting to work stays quiet")
+check(SoundCue.cue(previous: states([("a", .working), ("b", .working)]), current: [session("a", .done, minutesAgo: 0), session("b", .waiting, minutesAgo: 0)]) == .yourTurn, "several changes → one sound, your turn first")
+
 // The hook installer adds one hook per event, keeps other tools' hooks, and removes only its own.
 let hookDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 let settingsURL = hookDir.appendingPathComponent(".claude/settings.json")

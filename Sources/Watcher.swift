@@ -14,6 +14,12 @@ final class Watcher: ObservableObject {
     @Published private(set) var connection = Connection.connecting
     @Published private(set) var sessions: [ClaudeStatus] = []
     @Published private(set) var lastUpdate: Date?
+    /// Play a sound when a session finishes or needs you. Remembered between launches.
+    @Published var soundsEnabled = UserDefaults.standard.object(forKey: "soundsEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(soundsEnabled, forKey: "soundsEnabled") }
+    }
+    /// The state of each session the last time the files were read, to notice changes for the sounds.
+    private var knownStates: [String: ClaudeStatus.State] = [:]
 
     private let store: SessionStore
     private let address: String?
@@ -53,6 +59,7 @@ final class Watcher: ObservableObject {
     func start() {
         log("Watching \(store.directory.path)")
         sessions = currentSessions()
+        knownStates = Self.states(of: sessions)
         timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in self?.tick() }
     }
 
@@ -89,6 +96,7 @@ final class Watcher: ObservableObject {
     private func tick() {
         let signature = store.signature()
         if signature != lastSignature || Date().timeIntervalSince(lastRefresh) >= refreshInterval {
+            if signature != lastSignature { announceChanges() }
             lastSignature = signature
             lastRefresh = Date()
             pendingSince = Date()
@@ -98,6 +106,20 @@ final class Watcher: ObservableObject {
         guard settled, Date() >= retryAfter, Date() >= quietUntil else { return }
         sessions = currentSessions()
         if show(sessions) { pendingSince = nil }
+    }
+
+    /// Plays a sound right away when a session finishes or needs you, without waiting for the screen.
+    private func announceChanges() {
+        let latest = currentSessions()
+        if soundsEnabled, let cue = SoundCue.cue(previous: knownStates, current: latest) {
+            log("Playing the \(cue.soundName) sound")
+            SoundPlayer.play(cue)
+        }
+        knownStates = Self.states(of: latest)
+    }
+
+    private static func states(of sessions: [ClaudeStatus]) -> [String: ClaudeStatus.State] {
+        Dictionary(sessions.map { ($0.sessionId, $0.state) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Notices a MiniToo that was switched off or went out of range while the screen stayed the same,

@@ -46,6 +46,7 @@ The app lives in the menu bar; it has no Dock icon. Its window looks like macOS'
 It shows:
 
 - **MiniToo:** connected, connecting or not connected, with the reason and when the screen was last updated. The menu bar icon changes with it.
+- **Sounds:** a short sound when a session is done ("Glass") or needs you ("Ping"). It plays on the MiniToo's own speaker, which macOS sees as a Bluetooth audio output, so your normal sound output stays the same. If the MiniToo isn't an audio output, the sound plays on the Mac. The idle reminder Claude sends a while after it finished doesn't play a sound. Turn it off with the switch.
 - **Sessions:** the sessions on the screen, in the same order. Hover over a session and click ⓧ (or right-click it) to take it off the screen.
 - **Claude Code → Hooks:** whether the Claude Code hooks are installed. Turning the switch on installs them (or updates them for this copy of the app); turning it off removes them.
 - **Refresh Screen:** sends the screen again right away, and reconnects if needed. Handy when the MiniToo showed something else in between.
