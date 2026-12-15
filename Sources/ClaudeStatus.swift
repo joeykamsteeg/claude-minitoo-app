@@ -174,6 +174,17 @@ struct SessionStore {
         try encoder.encode(status).write(to: url, options: .atomic)
     }
 
+    /// Takes a session off the screen. It comes back with its next hook event, if it is still running.
+    func remove(sessionId: String) throws {
+        let url = fileURL(for: sessionId)
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+
+    /// Takes every session off the screen.
+    func removeAll() throws {
+        for url in files() { try FileManager.default.removeItem(at: url) }
+    }
+
     /// The sessions to show, most urgent first: waiting for you, then working, done and ready;
     /// within a state the most recent first. Unreadable files are reported and skipped.
     func current(now: Date = Date(), onError: (URL, Error) -> Void = { _, _ in }) -> [ClaudeStatus] {

@@ -43,8 +43,9 @@ The app lives in the menu bar; it has no Dock icon. Its window looks like macOS'
 
 - **The switch at the top:** the Claude Code hooks. On installs them (or updates them for this copy of the app), off removes them.
 - **MiniToo:** connected, connecting or not connected, with the reason and when the screen was last updated. The menu bar icon changes with it.
-- **Sessions:** the sessions on the screen, in the same order.
+- **Sessions:** the sessions on the screen, in the same order. Hover over a session and click ⓧ (or right-click it) to take it off the screen.
 - **Refresh Screen:** sends the screen again right away, and reconnects if needed. Handy when the MiniToo showed something else in between.
+- **Clear All Sessions:** takes every session off the screen. A session that is still running comes back with its next event, for example when you send it a prompt.
 - **Quit claude-minitoo:** stops the app. The screen then stays as it was.
 
 Opening the app again while it runs shows this window too.

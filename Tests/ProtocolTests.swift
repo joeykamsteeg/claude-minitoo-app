@@ -141,6 +141,12 @@ check(FileManager.default.fileExists(atPath: storeDirectory.appendingPathCompone
 var reported = 0
 try Data("not json".utf8).write(to: storeDirectory.appendingPathComponent("broken.json"))
 check(store.current { _, _ in reported += 1 }.count == 4 && reported == 1, "unreadable session file is reported and skipped")
+try store.remove(sessionId: "c")
+check(!store.current().map(\.sessionId).contains("c"), "a removed session leaves the screen")
+try store.remove(sessionId: "not-there")
+check(true, "removing a session that is already gone is fine")
+try store.removeAll()
+check(store.current().isEmpty && store.signature().isEmpty, "clearing removes every session")
 try? FileManager.default.removeItem(at: storeDirectory)
 
 // Three bars: up to three sessions, more than three puts a count in the last bar.

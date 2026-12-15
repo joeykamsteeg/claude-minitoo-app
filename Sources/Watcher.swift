@@ -54,6 +54,28 @@ final class Watcher: ObservableObject {
         pendingSince = .distantPast
     }
 
+    /// Takes one session off the screen right away.
+    func remove(_ session: ClaudeStatus) {
+        update("Removed session \(session.project)") { try store.remove(sessionId: session.sessionId) }
+    }
+
+    /// Takes every session off the screen right away.
+    func clearSessions() {
+        update("Cleared all sessions") { try store.removeAll() }
+    }
+
+    private func update(_ message: String, _ change: () throws -> Void) {
+        do {
+            try change()
+            log(message)
+        } catch {
+            log("Could not change the sessions: \(error)")
+        }
+        sessions = currentSessions()
+        retryAfter = .distantPast
+        pendingSince = .distantPast
+    }
+
     private func tick() {
         let signature = store.signature()
         if signature != lastSignature || Date().timeIntervalSince(lastRefresh) >= refreshInterval {

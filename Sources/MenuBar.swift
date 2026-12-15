@@ -9,7 +9,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private let hooks = HookModel(installer: .standard)
     private var statusItem: NSStatusItem?
     private var panel: MenuPanel?
-    private var subscription: AnyCancellable?
+    private var subscriptions: [AnyCancellable] = []
 
     init(watcher: Watcher) {
         self.watcher = watcher
@@ -23,7 +23,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
         panel = MenuPanel(content: MenuView(watcher: watcher, hooks: hooks))
 
-        subscription = watcher.$connection.sink { [weak self] connection in self?.updateIcon(for: connection) }
+        subscriptions.append(watcher.$connection.sink { [weak self] connection in self?.updateIcon(for: connection) })
+        // Sessions coming and going, or a hook message appearing, change the window's height.
+        let contentChanges = Publishers.Merge3(
+            watcher.$sessions.map { _ in () }, watcher.$connection.map { _ in () }, hooks.objectWillChange.map { _ in () }
+        )
+        subscriptions.append(contentChanges.receive(on: RunLoop.main).sink { [weak self] in self?.panel?.fitContent() })
         watcher.start()
     }
 
@@ -96,6 +101,15 @@ final class MenuPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    /// Resizes an open panel to its content, keeping its top against the menu bar.
+    func fitContent() {
+        guard isVisible, let content = contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let size = content.fittingSize
+        guard size.height != frame.height else { return }
+        setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
+    }
 
     /// Shows the panel under `anchor` (the menu bar icon, in screen coordinates), kept on that screen.
     func show(below anchor: NSRect?) {
@@ -196,6 +210,7 @@ struct MenuView: View {
             sessions
             separator
             MenuCommand("Refresh Screen") { watcher.refresh() }
+            MenuCommand("Clear All Sessions", enabled: !watcher.sessions.isEmpty) { watcher.clearSessions() }
             MenuCommand("Quit claude-minitoo") { NSApp.terminate(nil) }
                 .padding(.bottom, 6)
         }
@@ -276,14 +291,7 @@ struct MenuView: View {
                 .padding(.vertical, 6)
         }
         ForEach(watcher.sessions, id: \.sessionId) { session in
-            MenuRow(
-                symbol: StatusScreen.symbolName(for: session.state) ?? "circle.fill",
-                tint: Color(cgColor: StatusScreen.background(for: session.state)),
-                title: session.project,
-                subtitle: session.sessionName
-            ) {
-                Text(StatusScreen.title(for: session.state)).font(.system(size: 12)).foregroundStyle(.secondary)
-            }
+            SessionRow(session: session) { watcher.remove(session) }
         }
     }
 
@@ -335,19 +343,52 @@ private struct MenuRow<Trailing: View>: View {
     }
 }
 
+/// A session with its state. On hover a button appears to take it off the screen; right-click works too.
+private struct SessionRow: View {
+    let session: ClaudeStatus
+    let remove: () -> Void
+    @StateObject private var hover = Hover()
+
+    var body: some View {
+        MenuRow(
+            symbol: StatusScreen.symbolName(for: session.state) ?? "circle.fill",
+            tint: Color(cgColor: StatusScreen.background(for: session.state)),
+            title: session.project,
+            subtitle: session.sessionName
+        ) {
+            if hover.active {
+                Button(action: remove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove from the screen")
+            } else {
+                Text(StatusScreen.title(for: session.state)).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { hover.active = $0 }
+        .contextMenu { Button("Remove Session", action: remove) }
+    }
+}
+
+/// Hover state in an object: this build compiles without the SwiftUI macro plugin that @State needs.
+private final class Hover: ObservableObject {
+    @Published var active = false
+}
+
 /// A plain command at the bottom of the window, highlighted on hover like a menu item.
 private struct MenuCommand: View {
     let title: String
+    let enabled: Bool
     let action: () -> Void
-    /// Hover state in an object: this build compiles without the SwiftUI macro plugin that @State needs.
     @StateObject private var hover = Hover()
 
-    private final class Hover: ObservableObject {
-        @Published var active = false
-    }
-
-    init(_ title: String, action: @escaping () -> Void) {
+    init(_ title: String, enabled: Bool = true, action: @escaping () -> Void) {
         self.title = title
+        self.enabled = enabled
         self.action = action
     }
 
@@ -360,11 +401,13 @@ private struct MenuCommand: View {
                 .padding(.vertical, 4)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hover.active ? Color.primary.opacity(0.1) : Color.clear)
+                        .fill(hover.active && enabled ? Color.primary.opacity(0.1) : Color.clear)
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .foregroundStyle(enabled ? Color.primary : Color.secondary)
         .onHover { hover.active = $0 }
         .padding(.horizontal, 5)
     }
